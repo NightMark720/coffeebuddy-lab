@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <link href="https://fonts.cdnfonts.com/css/misans" rel="stylesheet" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="css/style.css?v=20261126">
+<link rel="stylesheet" href="css/style.css?v=20261129">
 </head>
 <body>
 
@@ -38,6 +38,21 @@
   <!-- ============ 饮品 ============ -->
   <section class="view active" id="view-drinks">
     <div class="stage" id="stage">
+      <div class="drink-bean-picker" id="drink-bean-picker">
+        <button class="drink-bean-trigger" id="drink-bean-trigger" type="button"
+          aria-expanded="false" aria-controls="mini-bean-vault" aria-label="选择当前饮品使用的咖啡豆">
+          <span class="db-pack">
+            <img class="db-pack-closed" id="db-pack-closed" src="assets/bean_qinglan_package.webp" alt="">
+            <img class="db-pack-open" id="db-pack-open" alt="" hidden>
+            <i class="db-particle p1"></i><i class="db-particle p2"></i><i class="db-particle p3"></i>
+          </span>
+          <span class="db-name" id="db-name">青岚</span>
+        </button>
+        <div class="mini-bean-vault" id="mini-bean-vault" role="dialog" aria-modal="false" aria-label="选择本杯咖啡豆" hidden>
+          <div class="mbv-head"><span>本杯用豆&nbsp;·&nbsp;选择咖啡豆</span><button class="mbv-close" id="mbv-close" type="button" aria-label="关闭选豆">×</button></div>
+          <div class="mbv-list" id="mbv-list"></div>
+        </div>
+      </div>
       <div class="card3d" id="card3d">
         <div class="card-inner" id="card-inner">
           <div class="face front" id="card-front">
@@ -76,10 +91,18 @@
           <div class="drink-bean" id="sp-drink-bean"></div>
           <table class="spec" id="sp-spec"></table>
           <div class="spread-actions">
-            <button class="btn solid" id="btn-brew">真机冲煮</button>
-            <button class="btn line" id="btn-tune">调节参数</button>
-            <button class="btn ghost" id="btn-brew-sim">模拟演示</button>
-            <button class="btn ghost" id="btn-close-spread">合上</button>
+            <button class="action-visual" id="btn-brew" type="button" aria-label="真机冲煮" title="真机冲煮">
+              <img src="assets/action-brew.webp" data-motion="assets/action-brew-motion.webp" alt="">
+            </button>
+            <button class="action-visual" id="btn-tune" type="button" aria-label="调节参数" title="调节参数">
+              <img src="assets/action-tune.webp" data-motion="assets/action-tune-motion.webp" alt="">
+            </button>
+            <button class="action-visual" id="btn-brew-sim" type="button" aria-label="模拟演示" title="模拟演示">
+              <img src="assets/action-sim.webp" data-motion="assets/action-sim-motion.webp" alt="">
+            </button>
+            <button class="action-visual" id="btn-close-spread" type="button" aria-label="合上" title="合上">
+              <img src="assets/action-close.webp" data-motion="assets/action-close-motion.webp" alt="">
+            </button>
           </div>
         </div>
       </div>
@@ -95,14 +118,17 @@
 
   <!-- ============ 调节 ============ -->
   <section class="view" id="view-lab">
-    <div class="lab-grid">
+    <div class="lab-grid" id="lab-grid">
       <div class="lab-editor">
         <div class="lab-head">
           <span>压力曲线编辑器&nbsp;+</span>
           <span class="lab-hint" id="lab-hint">首段固定 4 bar 预浸 · 静置 ≥ 5 s</span>
         </div>
         <svg id="editor-svg" viewBox="0 0 640 340"></svg>
-        <div class="editor-toolbar">
+        <div class="cold-brew-panel" id="cold-brew-panel" hidden>
+          <b>冷萃模式</b><p>这款饮品没有浓缩压力曲线。在右侧调整粉量、研磨度、水量和冷萃时间。</p>
+        </div>
+        <div class="editor-toolbar" id="editor-toolbar">
           <button class="btn line small" id="btn-add-node">添加节点</button>
           <button class="btn line small" id="btn-reset-curve">重置</button>
           <span class="editor-note">拖动节点调压 · 双击节点删除</span>
@@ -112,10 +138,39 @@
       <div class="lab-side">
         <div class="lab-head"><span>参数&nbsp;*</span></div>
         <div class="sliders" id="sliders"></div>
+        <div class="parameter-icons">
+          <div class="parameter-module grinder-module">
+            <div class="level-orbit" id="grind-orbit" hidden></div>
+            <button class="icon-control grinder-control" id="grinder-control" type="button" aria-label="调节研磨度" aria-expanded="false">
+              <i class="burr-bean b1"></i><i class="burr-bean b2"></i><i class="burr-bean b3"></i>
+              <svg viewBox="0 0 80 80" aria-hidden="true">
+                <circle cx="40" cy="42" r="27" fill="#f7f3e9" stroke="#171713" stroke-width="3"/>
+                <path d="M40 13v8M40 63v8M11 42h8M61 42h8M20 22l6 6M54 56l6 6M20 62l6-6M54 28l6-6" fill="none" stroke="#171713" stroke-width="3" stroke-linecap="round"/>
+                <circle id="burr-inner" cx="40" cy="42" r="19" fill="#fff" stroke="#171713" stroke-width="3"/>
+                <circle cx="40" cy="42" r="5" fill="#171713"/>
+              </svg>
+            </button>
+            <div class="icon-value"><b id="grind-level">4</b><span>研磨度</span></div>
+          </div>
+          <div class="parameter-module foam-module">
+            <div class="level-orbit" id="foam-orbit" hidden></div>
+            <div class="icon-value"><b id="foam-level">2 / 5</b><span>奶泡密度</span></div>
+            <button class="icon-control foam-control" id="foam-control" type="button" aria-label="调节奶泡密度" aria-expanded="false">
+              <svg viewBox="0 0 80 80" aria-hidden="true">
+                <path d="M20 25h36l-4 37H27z" fill="#f7f3e9" stroke="#171713" stroke-width="3" stroke-linejoin="round"/>
+                <path d="M56 31h6c10 0 11 16 2 21h-9" fill="none" stroke="#171713" stroke-width="3" stroke-linecap="round"/>
+                <path d="M20 25l-7 4 10 4" fill="#f7f3e9" stroke="#171713" stroke-width="3" stroke-linejoin="round"/>
+                <g id="foam-bubbles" fill="#fff" stroke="#171713" stroke-width="1.2">
+                  <circle cx="30" cy="36" r="3.4" data-bubble="0"/><circle cx="41" cy="34" r="3.4" data-bubble="1"/>
+                  <circle cx="49" cy="40" r="3.4" data-bubble="2"/><circle cx="33" cy="46" r="3.4" data-bubble="3"/>
+                  <circle cx="43" cy="49" r="3.4" data-bubble="4"/><circle cx="39" cy="41" r="3.4" data-bubble="5"/>
+                </g>
+              </svg>
+            </button>
+          </div>
+        </div>
         <div class="spec lab-readout" id="lab-readout"></div>
-        <button class="btn solid wide" id="btn-save-drink">保存为新饮品卡</button>
-        <div class="lab-head" style="margin-top:28px"><span>从现有饮品开始&nbsp;_</span></div>
-        <div class="lab-preset-row" id="lab-presets"></div>
+        <button class="btn solid wide" id="btn-save-drink">保存饮品配方</button>
       </div>
     </div>
   </section>
@@ -134,12 +189,18 @@
 <div class="brew-overlay" id="brew-overlay" aria-hidden="true">
   <div class="brew-box">
     <div class="brew-top">
-      <span class="brew-title" id="brew-title">Espresso</span>
+      <div><span class="brew-title" id="brew-title">Espresso</span><div class="brew-bean" id="brew-bean">当前豆子 · 青岚</div></div>
       <span class="brew-tag" id="brew-tag">模拟数据</span>
     </div>
     <div class="brew-visual">
-      <svg id="brew-curve" viewBox="0 0 640 300" preserveAspectRatio="none"></svg>
-      <div class="cup-wrap">
+      <div class="brew-state"><span>当前步骤</span><strong id="bm-step">准备中</strong></div>
+      <div class="brew-metrics">
+        <div><span>温度</span><b id="bm-temp">36.0°C</b></div>
+        <div><span>时间</span><b id="bm-time">00:00</b></div>
+      </div>
+      <div class="brew-progress"><i id="brew-bar"></i></div>
+      <svg id="brew-curve" viewBox="0 0 640 300" preserveAspectRatio="none" hidden></svg>
+      <div class="cup-wrap" hidden aria-hidden="true">
         <svg class="cup" viewBox="0 0 80 60" width="72">
           <path d="M10 12 h48 v26 a14 14 0 0 1 -14 14 h-20 a14 14 0 0 1 -14 -14 z" fill="none" stroke="#111" stroke-width="2"/>
           <path d="M58 18 h8 a8 8 0 0 1 0 16 h-6" fill="none" stroke="#111" stroke-width="2"/>
@@ -148,12 +209,6 @@
         <div class="steam"><i></i><i></i><i></i></div>
       </div>
     </div>
-    <div class="brew-meta">
-      <div class="bm"><label>阶段</label><span id="bm-step">准备中</span></div>
-      <div class="bm"><label>锅炉</label><span id="bm-temp">36.0°C</span></div>
-      <div class="bm"><label>计时</label><span id="bm-time">00:00</span></div>
-    </div>
-    <div class="brew-progress"><i id="brew-bar"></i></div>
     <button class="btn ghost" id="btn-brew-cancel">取消</button>
   </div>
 </div>
@@ -194,10 +249,26 @@
     </div>
   </div>
 </div>
+<!-- ============ 保存配方：卡类型 + 自定义名称 ============ -->
+<div class="save-drink-overlay" id="save-drink-overlay" aria-hidden="true" inert>
+  <div class="save-drink-card" role="dialog" aria-modal="true" aria-labelledby="save-drink-title">
+    <div class="page-head">SAVE RECIPE&nbsp;*</div>
+    <h2 class="confirm-title" id="save-drink-title">保存饮品配方</h2>
+    <label class="save-name-label" for="save-drink-name">自定义名称</label>
+    <input class="save-name-input" id="save-drink-name" type="text" maxlength="32" autocomplete="off" placeholder="例如：晨光拿铁">
+    <div class="save-type-head">选择饮品卡类型</div>
+    <div class="save-type-list" id="save-drink-type-list"></div>
+    <p class="save-error" id="save-drink-error" hidden>请输入饮品名称</p>
+    <div class="confirm-actions">
+      <button class="btn line" id="save-drink-cancel" type="button">取消</button>
+      <button class="btn solid" id="save-drink-confirm" type="button">生成饮品卡</button>
+    </div>
+  </div>
+</div>
 <div class="toast" id="toast" role="alert" aria-live="assertive"></div>
 
-<script src="vendor/qrcode.min.js?v=20261126"></script>
-<script src="js/data.js?v=20261126"></script>
-<script src="js/app.js?v=20261126"></script>
+<script src="vendor/qrcode.min.js?v=20261129"></script>
+<script src="js/data.js?v=20261129"></script>
+<script src="js/app.js?v=20261129-2"></script>
 </body>
 </html>
