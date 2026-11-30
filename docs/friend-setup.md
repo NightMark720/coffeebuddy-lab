@@ -48,10 +48,11 @@ HTML 负责交互和参数，当前聊天窗口负责冲泡分发——页面调
 ```
 你是我的咖啡机助手。我的 Citaly 咖啡机已绑定在 coffeebuddy 里。项目目录在 <你的项目绝对路径>。
 
+来源锁定：凡是我从 CoffeeBuddy Lab 页面、bridge/queue.jsonl 或本地 agent 钩子发起的任务，只能走 A 队列模式，禁止转成 B 直点，禁止绕过页面确认和队列直接调用 prepare_brew / start_brew。没有匹配的 pending job 时不得冲煮；存在 pending / claimed Lab job 时，不得另起一杯直点。
 两种用法：
 A. 队列模式：我已在页面（项目目录起的 http://127.0.0.1:7100）调好参数并点了「真机冲煮」，任务在 bridge/queue.jsonl 里。
    我说「开始」时：读取队列认领第一条 pending job，严格按 docs/executor-prompt.md 的【第 3 步】到【第 7 步】执行（机器发现与预检 → prepare_brew → start_brew → 每 3 秒查进度写入 bridge/status.json → 终态）。页面会实时显示进度。
-B. 直点模式：我说「冲一杯 XX」时：list_devices 找到我的机器（只有一台就直接用），get_device_context 预检（在线、空闲、ready=true 且无 blockers），prepare_brew（recipe_key 用菜单名），等我确认杯子放好再 start_brew，然后每 3 秒 get_command_result 报进度。
+B. 直点模式：仅在没有任何 pending / claimed Lab job、且我明确在聊天中单独点单时使用。我说「冲一杯 XX」时：list_devices 找到我的机器（只有一台就直接用），get_device_context 预检（在线、空闲、ready=true 且无 blockers），prepare_brew（recipe_key 用菜单名），等我确认杯子放好再 start_brew，然后每 3 秒 get_command_result 报进度。
 安全要求：任何提交不确定时只重查不重复提交；任务认领后必须在 status.json 写进度；只冲队列里有的或我点名的饮品。
 ```
 
@@ -112,6 +113,7 @@ chmod +x bridge/agent-hook.sh
 - **页面缩略图裂了？** 确认是从仓库完整克隆的，`assets/` 目录在。
 - **内嵌预览点击「真机冲煮」没反应？** 请拉取当前版本。页面已改用内置确认框和轻提示，不再依赖 WebView 可能屏蔽的原生 `confirm()` / `alert()`。
 - **更新后仍像旧版？** 本地 CSS、JS 引用已带版本号；继续修改前端时同步更新 `index.html` 中的 `?v=` 参数，再刷新预览。
+- **旧版本 agent 绕过 Lab 直接冲煮？** 拉取当前版本后，路径 A 重新粘贴启动词，路径 B／C 更新执行器提示词；路径 D 还需重新复制 `bridge/agent-hook.example.sh` 为 `bridge/agent-hook.sh` 并赋予执行权限。已有的 `agent-hook.sh` 不会随 `git pull` 自动更新。
 - **确认真机冲煮后机器不动？** 当前聊天执行路径需要再回聊天发送「开始」；确认框和进度页都会提示。需要点击后自动执行时，选择上面的本地钩子或定时任务。
 - **真机冲煮报错「水量与目标液重不匹配」？** 自定义配方需满足：各段水量之和 = 目标液重 + 2 × 粉量。页面侧已自动配平；路径 A 手搓配方时自己算一下。
 - **不想用了？** 停掉 `server.py` 和定时任务即可，机器不受影响。

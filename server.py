@@ -100,6 +100,7 @@ class Handler(SimpleHTTPRequestHandler):
                 "id": payload.get("id") or str(uuid.uuid4()),
                 "ts": round(time.time(), 3),
                 "phase": "pending",
+                "source": "coffeebuddy-lab",
                 "drinkKey": payload.get("drinkKey", "custom"),
                 "name": payload.get("name", "Custom"),
                 "cn": payload.get("cn", "自定义"),
