@@ -91,6 +91,149 @@ function smoothPath(pts) {
   return d;
 }
 
+/* ============ 选豆状态与迷你豆仓 ============ */
+const DRINK_BEAN_KEY = "coffeelab_drink_beans_v1";
+const BEAN_COUNT_KEY = "coffeelab_beancounts_v1";
+const OPEN_BEAN_IMAGES = {
+  qinglan: "assets/bean_qinglan_open.webp",
+  maninte: "assets/bean_maninte_open.webp",
+};
+let miniVaultTimer = null;
+
+function readBeanStore(key) {
+  try {
+    const value = JSON.parse(localStorage.getItem(key) || "{}");
+    return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeBeanStore(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* 隐私模式下仅本次有效 */ }
+}
+
+function availableBeans() {
+  return BEANS.filter((b) => !getDeletedBeans().has(b.id));
+}
+
+function currentBean() {
+  return beanOf(currentDrink.bean) || availableBeans()[0] || BEANS[0];
+}
+
+function applySavedBeanSelections() {
+  const saved = readBeanStore(DRINK_BEAN_KEY);
+  const available = availableBeans();
+  DRINKS.forEach((drink) => {
+    const candidate = saved[drink.key] || drink.bean;
+    if (available.some((b) => b.id === candidate)) drink.bean = candidate;
+    else if (!available.some((b) => b.id === drink.bean) && available[0]) drink.bean = available[0].id;
+  });
+}
+
+function selectCurrentBean(beanId) {
+  const bean = availableBeans().find((b) => b.id === beanId);
+  if (!bean) return;
+  currentDrink.bean = bean.id;
+  const saved = readBeanStore(DRINK_BEAN_KEY);
+  saved[currentDrink.key] = bean.id;
+  writeBeanStore(DRINK_BEAN_KEY, saved);
+  renderCurrentBean();
+  if ($("#spread").classList.contains("open")) {
+    $("#sp-drink-bean").innerHTML = `咖啡豆 <b>${bean.name}</b> · ${bean.origin} · ${bean.roast}`;
+  }
+  closeMiniBeanVault(true);
+}
+
+function renderCurrentBean() {
+  const bean = currentBean();
+  if (!bean) return;
+  $("#db-pack-closed").src = `${bean.packageImage}?v=20261127`;
+  const openImage = OPEN_BEAN_IMAGES[bean.id];
+  $(".db-pack").classList.toggle("has-open", !!openImage);
+  const open = $("#db-pack-open");
+  open.hidden = !openImage;
+  if (openImage) open.src = `${openImage}?v=20261127`;
+  else open.removeAttribute("src");
+  $("#db-name").textContent = bean.name;
+  $("#drink-bean-trigger").setAttribute("aria-label", `选择当前饮品使用的咖啡豆，当前为${bean.name}`);
+}
+
+function beanBrewed(bean) {
+  const counts = readBeanStore(BEAN_COUNT_KEY);
+  return typeof counts[bean.id] === "number" ? counts[bean.id] : bean.brewed;
+}
+
+function recordBeanBrew(drink) {
+  const bean = beanOf(drink.bean);
+  if (!bean) return;
+  const counts = readBeanStore(BEAN_COUNT_KEY);
+  counts[bean.id] = beanBrewed(bean) + 1;
+  writeBeanStore(BEAN_COUNT_KEY, counts);
+  if ($("#view-beans").classList.contains("active")) renderBeans();
+}
+
+function renderMiniBeanVault() {
+  const beans = availableBeans();
+  $("#mbv-list").innerHTML = beans.length ? beans.map((bean) => `
+    <button class="mbv-item" type="button" data-id="${bean.id}" aria-pressed="${bean.id === currentDrink.bean}">
+      <img src="${bean.packageImage}?v=20261127" alt="${bean.name}">
+      <span class="mbv-name">${bean.name}</span>
+      <span class="mbv-count">冲煮 ${beanBrewed(bean)} 次</span>
+    </button>`).join("") : `<span class="mbv-empty">暂无可选咖啡豆</span>`;
+  $$(".mbv-item").forEach((button) => button.addEventListener("click", () => selectCurrentBean(button.dataset.id)));
+}
+
+function openMiniBeanVault() {
+  clearTimeout(miniVaultTimer);
+  renderMiniBeanVault();
+  const vault = $("#mini-bean-vault");
+  vault.hidden = false;
+  $("#drink-bean-trigger").setAttribute("aria-expanded", "true");
+  requestAnimationFrame(() => {
+    vault.classList.add("open");
+    vault.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
+  });
+}
+
+function closeMiniBeanVault(returnFocus = false) {
+  const vault = $("#mini-bean-vault");
+  if (vault.hidden) return;
+  clearTimeout(miniVaultTimer);
+  vault.classList.remove("open");
+  $("#drink-bean-trigger").setAttribute("aria-expanded", "false");
+  miniVaultTimer = setTimeout(() => { vault.hidden = true; }, 200);
+  if (returnFocus) $("#drink-bean-trigger").focus({ preventScroll: true });
+}
+
+$("#drink-bean-trigger").addEventListener("click", () => {
+  if ($("#mini-bean-vault").hidden) openMiniBeanVault();
+  else closeMiniBeanVault(true);
+});
+$("#mbv-close").addEventListener("click", () => closeMiniBeanVault(true));
+$("#mbv-list").addEventListener("wheel", (event) => {
+  const list = event.currentTarget;
+  if (list.scrollWidth <= list.clientWidth) return;
+  const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? list.clientWidth : 1;
+  const rawDelta = Math.abs(event.deltaY) > Math.abs(event.deltaX) ? event.deltaY : event.deltaX;
+  const delta = rawDelta * unit;
+  if (!delta) return;
+  const max = list.scrollWidth - list.clientWidth;
+  const next = Math.max(0, Math.min(max, list.scrollLeft + delta));
+  if (next === list.scrollLeft) return;
+  event.preventDefault();
+  list.scrollLeft = next;
+}, { passive: false });
+document.addEventListener("pointerdown", (event) => {
+  if (!event.target.closest("#drink-bean-picker")) closeMiniBeanVault();
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !$("#mini-bean-vault").hidden) {
+    event.preventDefault();
+    closeMiniBeanVault(true);
+  }
+});
+
 /* ============ 饮品卡 ============ */
 function renderThumbs() {
   $("#thumbs").innerHTML = DRINKS.map((d, i) => `
@@ -130,7 +273,10 @@ function switchDrink(i) {
 
 /* 正面呈现：有 layer 素材的饮品走分层磁贴，其余保持整张封面 */
 function applyFrontLayers() {
-  const layer = currentDrink.layer;
+  const appearance = resolveCardAppearance(currentDrink);
+  const layer = appearance
+    ? { ...currentDrink.layer, cup: appearance.cup.src, scatter: appearance.decoration.src }
+    : currentDrink.layer;
   const front = $("#card-front");
   front.style.setProperty("--label-bottom", (layer?.labelBottom || 9.5) + "%");
   $("#magnet").hidden = !layer;
@@ -146,7 +292,8 @@ function applyFrontLayers() {
     $("#m-scatter").src = scatterUrl;
     $("#m-cup-glaze").style.setProperty("--glaze-img", `url("${cupUrl}")`);
     $("#m-scatter-glaze").style.setProperty("--glaze-img", `url("${scatterUrl}")`);
-    front.style.setProperty("--block-img", `url("${new URL(currentDrink.blockImg, document.baseURI).href}")`);
+    const blockImg = appearance ? appearance.paper.src : currentDrink.blockImg;
+    front.style.setProperty("--block-img", `url("${new URL(blockImg, document.baseURI).href}")`);
     playAssemble();
   } else {
     const img = $("#cover-img");
@@ -167,11 +314,13 @@ function playAssemble() {
 
 function renderCaption() {
   const p = currentDrink.params;
+  const appearance = resolveCardAppearance(currentDrink);
   const yieldTotal = p.water ? p.yield + p.water.vol : p.yield;
   $("#cl-name").innerHTML = `${currentDrink.name}<span>${currentDrink.cn}</span>`;
   $("#cl-spec").textContent = `${yieldTotal}ml`;
-  $("#card3d").style.setProperty("--label", LABEL_DARK[currentDrink.key] || "#ffffff");
+  $("#card3d").style.setProperty("--label", appearance?.paper.label || LABEL_DARK[currentDrink.key] || "#ffffff");
   document.documentElement.style.setProperty("--accent", currentDrink.accent);
+  renderCurrentBean();
 }
 
 /* ---- 展开内页 ---- */
@@ -186,24 +335,28 @@ function renderCurve(svg, stages, { w = 320, h = 200, pad = 14 } = {}) {
   svg.innerHTML = `
     ${[3, 6, 9, 12].map((v) => {
       const y = h - pad - (v / maxP) * (h - pad * 2);
-      return `<line x1="${pad}" y1="${y}" x2="${w - pad}" y2="${y}" stroke="#e5ded2" stroke-width="1"/>
-              <text x="${pad - 4}" y="${y + 3}" font-size="7" fill="#b6ad9f" text-anchor="end">${v}</text>`;
+      return `<line x1="${pad}" y1="${y}" x2="${w - pad}" y2="${y}" stroke="rgba(23,23,19,.18)" stroke-width="1"/>
+              <text x="${pad - 4}" y="${y + 3}" font-size="7" fill="#171713" text-anchor="end">${v}</text>`;
     }).join("")}
-    <path d="${area}" fill="rgba(176,118,63,.07)"/>
-    <path d="${smoothPath(pts)}" fill="none" stroke="#8a8378" stroke-width="1.8" stroke-linecap="round"/>
+    <path d="${area}" fill="rgba(255,239,210,.24)"/>
+    <path d="${smoothPath(pts)}" fill="none" stroke="#171713" stroke-width="1.8" stroke-linecap="round"/>
     ${pts.map((p, i) => `
-      <circle cx="${p.x}" cy="${p.y}" r="4" fill="#fff" stroke="#111" stroke-width="1.4"/>
-      <text x="${p.x}" y="${p.y - 9}" font-size="8.5" fill="#4a4a4a" text-anchor="middle" font-weight="600">${stages[i].p} bar</text>
+      <circle cx="${p.x}" cy="${p.y}" r="4" fill="#FFEFD2" stroke="#171713" stroke-width="1.4"/>
+      <text x="${p.x}" y="${p.y - 9}" font-size="8.5" fill="#171713" text-anchor="middle" font-weight="600">${stages[i].p} bar</text>
     `).join("")}
-    <text x="${w - pad}" y="${h - 2}" font-size="7" fill="#b6ad9f" text-anchor="end">PRESSURE PROFILE</text>`;
+    <text x="${w - pad}" y="${h - 2}" font-size="7" fill="#171713" text-anchor="end">PRESSURE PROFILE</text>`;
 }
 
 function openSpread() {
+  closeMiniBeanVault();
+  $("#stage").classList.add("is-spread");
+  $("#drink-bean-trigger").tabIndex = -1;
   const p = currentDrink.params;
   const bean = beanOf(currentDrink.bean);
   $("#sp-drink-name").textContent = currentDrink.name;
   $("#sp-drink-cn").textContent = `${currentDrink.cn} _`;
   $("#sp-drink-bean").innerHTML = `咖啡豆 <b>${bean.name}</b> · ${bean.origin} · ${bean.roast}`;
+  $("#btn-customize-card").hidden = !supportsCardCustomization(currentDrink);
 
   if (p.stages) renderCurve($("#curve-svg"), p.stages);
 
@@ -242,6 +395,8 @@ function openSpread() {
 }
 
 function closeSpread(instant = false) {
+  $("#stage").classList.remove("is-spread");
+  $("#drink-bean-trigger").tabIndex = 0;
   $("#spread").classList.remove("open");
   $("#spread").setAttribute("aria-hidden", "true");
   const card = $("#card3d");
@@ -291,6 +446,7 @@ function startBrew(drink) {
   const total = steps.reduce((a, s) => a + s.dur, 0);
   const overlay = $("#brew-overlay");
   $("#brew-title").textContent = `${drink.name} · ${drink.cn}`;
+  $("#brew-bean").textContent = `当前豆子 · ${beanOf(drink.bean).name}`;
   $("#brew-tag").textContent = "模拟数据";
   $("#btn-brew-cancel").textContent = "取消";
   $("#brew-bar").style.width = "0";
@@ -358,6 +514,7 @@ function startBrew(drink) {
     if (elapsed >= total) {
       clearInterval(brewTimer);
       $("#bm-step").textContent = "完成";
+      window.I18N?.refresh($("#brew-overlay"));
       setTimeout(() => { overlay.classList.remove("open", "brewing"); showDone(drink, elapsed); }, 700);
     }
   }, 90);
@@ -403,7 +560,7 @@ function customRecipeFromParams(p) {
       step: 2, action: "brew_espresso",
       params: {
         stages: stages.map((s) => ({
-          pressure: s.p, volume_ml: s.vol, temperature: p.temp,
+          pressure: s.p, volume_ml: s.vol, temperature: s.temp ?? p.temp,
           ...(s.rest ? { rest_seconds: s.rest, timeout_seconds: s.rest + 20 } : {}),
         })),
       },
@@ -482,6 +639,8 @@ async function brewReal(drink) {
         cn: drink.cn,
         recipeKey: RECIPE_KEY_MAP[drink.key] || drink.key,
         recipe: customRecipeFromParams(drink.params),
+        beanId: drink.bean,
+        beanName: beanOf(drink.bean).name,
         deviceId: MACHINE.id,
       }),
     });
@@ -505,6 +664,7 @@ function openRealOverlay(drink, jobId) {
   $("#machine-trigger").title = "当前冲煮完成后可切换机器";
   closeMachineMenu();
   $("#brew-title").textContent = `${drink.name} · ${drink.cn}`;
+  $("#brew-bean").textContent = `当前豆子 · ${beanOf(drink.bean).name}`;
   $("#brew-tag").textContent = "真机 · 待开始";
   $("#brew-bar").style.width = "0";
   $("#bm-step").textContent = "请在当前聊天发送「开始」执行";
@@ -587,6 +747,7 @@ function pollReal(jobId) {
         clearInterval(pollTimer);
         updateRealOverlay(drink, { ...s, progress: 1 });
         $("#bm-step").textContent = "完成";
+        window.I18N?.refresh($("#brew-overlay"));
         setTimeout(() => {
           $("#brew-overlay").classList.remove("open", "brewing");
           $("#btn-brew-cancel").textContent = "取消";
@@ -618,7 +779,8 @@ function recipeJSON(drink) {
   });
 }
 
-function showDone(drink, elapsed) {
+function showDone(drink, elapsed, { record = true } = {}) {
+  if (record) recordBeanBrew(drink);
   const p = drink.params;
   $("#done-overlay").classList.add("open");
   $("#done-overlay").setAttribute("aria-hidden", "false");
@@ -644,9 +806,10 @@ function showDone(drink, elapsed) {
   } catch (e) { /* 二维码失败不阻塞完成卡 */ }
 
   try {
-    BrewLog.add({ drink: drink.key, name: drink.name, cn: drink.cn, at: Date.now(), recipe: drink.params });
+    if (record) BrewLog.add({ drink: drink.key, bean: drink.bean, name: drink.name, cn: drink.cn, at: Date.now(), recipe: drink.params });
   } catch (e) { /* 隐私模式下 localStorage 不可用 */ }
   renderRecent();
+  window.I18N?.refresh($("#done-overlay"));
 }
 
 $("#btn-done-close").addEventListener("click", () => {
@@ -688,14 +851,210 @@ function renderRecent() {
   }).join("");
   $$(".recent-chip").forEach((c) => c.addEventListener("click", () => {
     const d = DRINKS.find((x) => x.key === c.dataset.key);
-    if (d) showDone(d, d.params.time);
+    if (d) showDone(d, d.params.time, { record: false });
   }));
 }
 
 /* ============ 豆仓 ============ */
+let disposeBeanInteraction = () => {};
+const BEAN_DELETE_KEY = "coffeelab_deleted_beans_v1";
+
+function getDeletedBeans() {
+  try {
+    const value = JSON.parse(localStorage.getItem(BEAN_DELETE_KEY) || "[]");
+    return new Set(Array.isArray(value) ? value : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function deleteBean(id) {
+  const deleted = getDeletedBeans();
+  deleted.add(id);
+  try { localStorage.setItem(BEAN_DELETE_KEY, JSON.stringify([...deleted])); } catch { /* 隐私模式下仅本次删除 */ }
+  renderBeans();
+}
+
+function useFigmaLayout(b) {
+  return b.figmaLayout !== false;
+}
+
+function renderFigmaFooter(b) {
+  const iconsForBean = FLAVOR_ICONS[b.id] || b.flavorIcons;
+  const icons = b.flavors.slice(0, 3).map((f) => `
+    <img src="${iconsForBean[f]}?v=20261127" alt="${f}" title="${f}">`).join("");
+  return `
+    <div class="bs-flavor-row">
+      <div class="bs-flavor-icons">${icons}</div>
+      <span class="bs-brewed">冲煮 ${beanBrewed(b)} 次</span>
+    </div>
+    <div class="bs-passport-row">
+      <span class="bs-passport">COFFEE<br>PASSPORT</span>
+      <button class="bs-delete bs-delete-icon" type="button" tabindex="-1" aria-label="删除${b.name}">
+        <img src="assets/layer/bean.png" alt=""><i aria-hidden="true"></i>
+      </button>
+    </div>`;
+}
+
+function renderPackagedBean(b) {
+  return `
+    <article class="bean-card bean-package-card" data-bean="${b.id}">
+      <div class="bean-stage">
+        <button class="bean-package" type="button" aria-expanded="false"
+          aria-controls="bean-stamp-${b.id}" aria-label="查看${b.name}咖啡豆详细信息">
+          <img src="${b.packageImage}?v=20261127" alt="${b.name}手绘咖啡包装" width="952" height="1400"
+            loading="lazy" decoding="async" draggable="false">
+        </button>
+        <aside class="bean-stamp${useFigmaLayout(b) ? " bean-stamp--figma" : ""}" id="bean-stamp-${b.id}" aria-hidden="true"
+          style="--stamp-bg:${b.stampBg};--stamp-text:#FFFFFF;--stamp-soft:#FFFFFF">
+          <div class="bs-tab"><strong>${b.name}</strong><small>${b.nameEn}</small></div>
+          <div class="bs-peek" aria-hidden="true"><span>${b.origin}</span><p>${b.flavors.join(" · ")}</p></div>
+          <div class="bs-full">
+            <div class="bs-heading">
+              <div>${useFigmaLayout(b) ? "" : "<span>COFFEE PASSPORT</span>"}<h3>${b.figmaNameLines ? b.figmaNameLines.join("<br>") : b.name}</h3></div>
+              <button class="bs-close" type="button" tabindex="-1" aria-label="关闭${b.name}介绍">
+                <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg>
+              </button>
+            </div>
+            <p class="bs-origin">${b.origin}</p>
+            <dl class="bs-spec">
+              <div><dt>处理法</dt><dd>${b.process}</dd></div>
+              <div><dt>烘焙度</dt><dd>${b.roast}</dd></div>
+              <div><dt>海拔</dt><dd>${b.altitude}</dd></div>
+              <div><dt>豆种</dt><dd>${b.variety}</dd></div>
+            </dl>
+            ${useFigmaLayout(b) ? "" : `<div class="bs-flavors">${b.flavors.map((f) => `<span>${f}</span>`).join("")}</div>`}
+            ${useFigmaLayout(b) ? renderFigmaFooter(b) : `
+              <div class="bs-bottom">
+                <div class="bs-meta"><span>已冲煮 ${b.brewed} 次</span><span>最近 ${b.last}</span></div>
+                <button class="bs-delete" type="button" tabindex="-1" aria-label="删除${b.name}">删除豆子</button>
+              </div>`}
+          </div>
+        </aside>
+      </div>
+    </article>`;
+}
+
+function bindPackagedBean(card) {
+  const trigger = card.querySelector(".bean-package");
+  const stamp = card.querySelector(".bean-stamp");
+  const closeButton = card.querySelector(".bs-close");
+  const deleteButton = card.querySelector(".bs-delete");
+  const deleteButtonContent = deleteButton.innerHTML;
+  const iconDelete = deleteButton.classList.contains("bs-delete-icon");
+  const beanName = card.querySelector(".bs-heading h3").textContent;
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let isOpen = false;
+  let activeAnimation = null;
+  let deleteTimer = null;
+
+  function setAccessible(open) {
+    trigger.setAttribute("aria-expanded", String(open));
+    stamp.setAttribute("aria-hidden", String(!open));
+    closeButton.tabIndex = open ? 0 : -1;
+    deleteButton.tabIndex = open ? 0 : -1;
+  }
+
+  function resetDelete() {
+    clearTimeout(deleteTimer);
+    deleteButton.dataset.armed = "false";
+    deleteButton.innerHTML = iconDelete ? deleteButtonContent : "删除豆子";
+    deleteButton.setAttribute("aria-label", `删除${beanName}`);
+  }
+
+  function finish(open) {
+    isOpen = open;
+    card.classList.toggle("is-open", open);
+    setAccessible(open);
+    trigger.disabled = false;
+    closeButton.disabled = false;
+    if (!open) resetDelete();
+    (open ? closeButton : trigger).focus({ preventScroll: true });
+  }
+
+  function onDelete() {
+    if (deleteButton.dataset.armed !== "true") {
+      deleteButton.dataset.armed = "true";
+      deleteButton.innerHTML = iconDelete ? '<span class="bs-delete-confirm">确认</span>' : "确认删除";
+      deleteButton.setAttribute("aria-label", `再次点击确认删除${beanName}`);
+      deleteTimer = setTimeout(resetDelete, 4000);
+      return;
+    }
+    deleteBean(card.dataset.bean);
+  }
+
+  function toggle(open) {
+    if (activeAnimation || open === isOpen) return;
+    if (reducedMotion.matches) {
+      finish(open);
+      return;
+    }
+
+    const computed = getComputedStyle(stamp).transform;
+    const current = computed === "none" ? "translate(0px, 0px) scale(.72)" : computed;
+    const resting = card.matches(":hover")
+      ? "translate(64px, 0px) scale(.78)"
+      : "translate(0px, 0px) scale(.72)";
+    const frames = open ? [
+      { transform: current, zIndex: 1, offset: 0 },
+      { transform: "translate(64px, 0px) scale(.78)", zIndex: 1, offset: 0.42 },
+      { transform: "translate(64px, 0px) scale(.78)", zIndex: 4, offset: 0.43 },
+      { transform: "translate(16px, -10px) scale(1)", zIndex: 4, offset: 1 },
+    ] : [
+      { transform: "translate(16px, -10px) scale(1)", zIndex: 4, offset: 0 },
+      { transform: "translate(64px, 0px) scale(.78)", zIndex: 4, offset: 0.48 },
+      { transform: "translate(64px, 0px) scale(.78)", zIndex: 1, offset: 0.49 },
+      { transform: resting, zIndex: 1, offset: 1 },
+    ];
+
+    trigger.disabled = true;
+    closeButton.disabled = true;
+    if (!open) {
+      card.classList.remove("is-open");
+      setAccessible(false);
+    }
+    activeAnimation = stamp.animate(frames, {
+      duration: 280,
+      easing: "cubic-bezier(.22,1,.36,1)",
+      fill: "forwards",
+    });
+    activeAnimation.onfinish = () => {
+      activeAnimation.cancel();
+      activeAnimation = null;
+      finish(open);
+    };
+  }
+
+  function onOutside(event) {
+    if (isOpen && !card.contains(event.target)) toggle(false);
+  }
+
+  function onKeydown(event) {
+    if (event.key === "Escape" && isOpen) {
+      event.preventDefault();
+      toggle(false);
+    }
+  }
+
+  trigger.addEventListener("click", () => toggle(!isOpen));
+  closeButton.addEventListener("click", () => toggle(false));
+  deleteButton.addEventListener("click", onDelete);
+  document.addEventListener("pointerdown", onOutside);
+  card.addEventListener("keydown", onKeydown);
+
+  return () => {
+    clearTimeout(deleteTimer);
+    if (activeAnimation) activeAnimation.cancel();
+    document.removeEventListener("pointerdown", onOutside);
+    card.removeEventListener("keydown", onKeydown);
+  };
+}
+
 function renderBeans() {
-  $("#bean-count").textContent = BEANS.length;
-  $("#bean-row").innerHTML = BEANS.map((b) => `
+  disposeBeanInteraction();
+  const visibleBeans = BEANS.filter((b) => !getDeletedBeans().has(b.id));
+  $("#bean-count").textContent = visibleBeans.length;
+  $("#bean-row").innerHTML = visibleBeans.map((b) => b.packageImage ? renderPackagedBean(b) : `
     <article class="bean-card">
       ${b.mock ? `<span class="mock-tag">占位</span>` : ""}
       <div class="bc-top">
@@ -720,59 +1079,357 @@ function renderBeans() {
       </div>
       <div class="bc-meta"><span>已冲煮 ${b.brewed} 次</span><span>最近 ${b.last}</span></div>
     </article>`).join("");
+  const cleanups = $$(".bean-package-card").map(bindPackagedBean);
+  disposeBeanInteraction = () => cleanups.forEach((cleanup) => cleanup());
 }
 
 /* ============ 参数编辑器 ============ */
 const lab = {
   grams: 12, grind: 4, temp: 93, nodes: [], yield: 30, source: "espresso",
+  hasMilk: false, milkLocked: true, hasWater: false, isColdBrew: false,
+  milkVol: 0, milkDensity: 2, waterVol: 150, waterTemp: 88,
+  coldVol: 200, coldMinutes: 8,
 };
+
+function normalizePressure(value, index) {
+  const [machineMin, machineMax] = MACHINE.caps.pressure;
+  const min = index === 0 ? Math.max(4, machineMin) : machineMin;
+  return Math.min(machineMax, Math.max(min, Math.round(value)));
+}
 
 function loadIntoLab(drink) {
   const p = drink.params;
   lab.source = drink.key;
-  if (p.stages) {
-    lab.grams = p.grams; lab.grind = p.grind; lab.temp = p.temp;
-    lab.nodes = p.stages.map((s) => ({ p: s.p, vol: s.vol, rest: s.rest || 0 }));
-    lab.yield = p.yield;
-  }
+  lab.grams = p.grams; lab.grind = p.grind; lab.temp = p.temp;
+  lab.nodes = p.stages ? p.stages.map((s, i) => ({ p: normalizePressure(s.p, i), vol: s.vol, rest: s.rest || 0, temp: s.temp ?? p.temp })) : [];
+  lab.yield = p.yield;
+  if (lab.nodes.length) normalizeLabWater();
+  lab.hasMilk = !!p.milk;
+  lab.milkLocked = !p.milk && !drink.key.startsWith("custom");
+  lab.hasWater = !!p.water;
+  lab.isColdBrew = !!p.coldBrew;
+  lab.milkVol = p.milk?.vol ?? 0;
+  lab.milkDensity = p.milk?.density ?? 2;
+  lab.waterVol = p.water?.vol ?? 150;
+  lab.waterTemp = p.water?.temp ?? 88;
+  lab.coldVol = p.coldBrew?.vol ?? 200;
+  lab.coldMinutes = p.coldBrew?.minutes ?? 8;
 }
 
 const SLIDERS = [
-  { k: "grams", label: "粉量 DOSE", min: 5, max: 14, step: 0.5, unit: " g" },
+  { k: "grams", label: "粉量", min: 5, max: 14, step: 0.5, unit: " g" },
   { k: "grind", label: "研磨度 GRIND", min: 1, max: 7, step: 1, unit: "" },
-  { k: "temp", label: "水温 TEMP", min: 85, max: 98, step: 1, unit: " °C" },
-  { k: "yield", label: "目标出品 YIELD", min: 20, max: 60, step: 1, unit: " ml" },
+  { k: "temp", label: "水温", min: 85, max: 98, step: 1, unit: " °C" },
+  { k: "yield", label: "液重", min: 20, max: 60, step: 1, unit: " ml" },
 ];
 
+function slidersForLab() {
+  let list = SLIDERS.map((s) => lab.isColdBrew && s.k === "temp"
+    ? { ...s, label: "冷萃水温", min: 0, max: 40 }
+    : s);
+  if (lab.isColdBrew) {
+    list = list.filter((s) => s.k !== "yield");
+    list.push(
+      { k: "coldVol", label: "冷萃水量", min: 100, max: 300, step: 10, unit: " ml" },
+      { k: "coldMinutes", label: "冷萃时间 TIME", min: 1, max: 24, step: 1, unit: " h" },
+    );
+  }
+  list.push(
+    { k: "milkVol", label: "牛奶", min: 0, max: 300, step: 10, unit: " ml", disabled: lab.milkLocked },
+    { k: "milkDensity", label: "奶泡密度 FOAM", min: 1, max: 5, step: 1, unit: " / 5", disabled: lab.milkLocked },
+  );
+  if (lab.hasWater) list.push(
+    { k: "waterVol", label: "后加热水 HOT WATER", min: 0, max: 300, step: 10, unit: " ml" },
+    { k: "waterTemp", label: "热水温度 TEMP", min: 70, max: 98, step: 1, unit: " °C" },
+  );
+  return list;
+}
+
+let rotaryKey = "grams";
+let rotaryDragging = false;
+const ROTARY_START = 135;
+const ROTARY_SWEEP = 270;
+const ROTARY_COLORS = { milkVol: "#FFEFD2", grams: "#4F252E", temp: "#BFE7EA", yield: "#F47321", coldVol: "#F47321" };
+
+function rotaryRingKeys() {
+  return ["milkVol", "grams", "temp", lab.isColdBrew ? "coldVol" : "yield"];
+}
+
+function rotaryRadius(key) {
+  return 48 + rotaryRingKeys().indexOf(key) * 26;
+}
+
+function rotaryDefinition() {
+  return slidersForLab().find((s) => s.k === rotaryKey) || slidersForLab()[0];
+}
+
+function rotaryPoint(radius, degrees) {
+  const angle = degrees * Math.PI / 180;
+  return { x: 160 + radius * Math.cos(angle), y: 160 + radius * Math.sin(angle) };
+}
+
+function rotaryPath(fraction, radius = 100) {
+  const start = rotaryPoint(radius, ROTARY_START);
+  const end = rotaryPoint(radius, ROTARY_START + ROTARY_SWEEP * fraction);
+  return `M ${start.x} ${start.y} A ${radius} ${radius} 0 ${ROTARY_SWEEP * fraction > 180 ? 1 : 0} 1 ${end.x} ${end.y}`;
+}
+
+function updateRotaryDisplay() {
+  const definitions = slidersForLab();
+  const definition = rotaryDefinition();
+  if (!definition) return;
+  $("#rotary-min").innerHTML = `<b>${definition.min}</b><small>${definition.unit}</small>`;
+  $("#rotary-max").innerHTML = `<b>${definition.max}</b><small>${definition.unit}</small>`;
+  $("#rotary-center-number").textContent = lab[definition.k];
+  $("#rotary-center-unit").textContent = definition.unit;
+  $("#rotary-center-name").textContent = definition.label;
+  const ring = $("#rotary-ring");
+  ring.setAttribute("aria-valuemin", definition.min);
+  ring.setAttribute("aria-valuemax", definition.max);
+  ring.setAttribute("aria-valuenow", lab[definition.k]);
+  ring.setAttribute("aria-valuetext", `${lab[definition.k]}${definition.unit}`);
+  ring.setAttribute("aria-label", definition.label);
+  ring.setAttribute("aria-disabled", String(!!definition.disabled));
+  ring.classList.toggle("disabled", !!definition.disabled);
+  rotaryRingKeys().forEach((key) => {
+    const current = definitions.find((s) => s.k === key);
+    const path = $(`#rotary-progress-${key}`);
+    if (!current || !path) return;
+    const fraction = Math.max(0, Math.min(1, (lab[key] - current.min) / (current.max - current.min)));
+    const radius = rotaryRadius(key);
+    path.setAttribute("d", rotaryPath(fraction, radius));
+    path.classList.toggle("active", key === definition.k);
+    const badge = $(`#rotary-ring-value-${key}`);
+    const point = rotaryPoint(radius, ROTARY_START + ROTARY_SWEEP * fraction);
+    badge.setAttribute("transform", `translate(${point.x} ${point.y})`);
+    badge.classList.toggle("active", key === definition.k);
+    const text = badge.querySelector("text");
+    text.textContent = lab[key];
+    const width = Math.max(16, Math.ceil(text.getBBox().width) + 2);
+    const rect = badge.querySelector("rect");
+    rect.setAttribute("x", -width / 2);
+    rect.setAttribute("width", width);
+    rect.style.fill = key === definition.k ? "#171713" : "#fff";
+    rect.style.stroke = ROTARY_COLORS[key];
+  });
+  updateParameterIcons();
+}
+
+function setRotaryValue(raw) {
+  const definition = rotaryDefinition();
+  if (!definition || definition.disabled) return;
+  const stepped = definition.min + Math.round((raw - definition.min) / definition.step) * definition.step;
+  const value = Math.min(definition.max, Math.max(definition.min, stepped));
+  if (definition.k === "yield" && !lab.isColdBrew) adjustLastStageForYield(value);
+  else {
+    lab[definition.k] = value;
+    if (definition.k === "grams") syncYieldFromWater();
+  }
+  renderLabReadout();
+  updateRotaryDisplay();
+  if (definition.k === "yield") {
+    renderEditor();
+    renderNodeVols();
+  }
+}
+
+function setRotaryFromPointer(event) {
+  const rect = $("#rotary-ring").getBoundingClientRect();
+  const x = event.clientX - (rect.left + rect.width / 2);
+  const y = event.clientY - (rect.top + rect.height / 2);
+  const degrees = Math.atan2(y, x) * 180 / Math.PI;
+  let relative = (degrees - ROTARY_START + 360) % 360;
+  if (relative > ROTARY_SWEEP) relative = relative < ROTARY_SWEEP + 45 ? ROTARY_SWEEP : 0;
+  const definition = rotaryDefinition();
+  setRotaryValue(definition.min + (relative / ROTARY_SWEEP) * (definition.max - definition.min));
+}
+
 function renderSliders() {
-  $("#sliders").innerHTML = SLIDERS.map((s) => `
-    <div class="slider">
-      <label>${s.label}<b id="sv-${s.k}">${lab[s.k]}${s.unit}</b></label>
-      <input type="range" min="${s.min}" max="${s.max}" step="${s.step}" value="${lab[s.k]}" data-k="${s.k}">
-    </div>`).join("");
-  $$("#sliders input").forEach((inp) => inp.addEventListener("input", () => {
-    lab[inp.dataset.k] = +inp.value;
-    $("#sv-" + inp.dataset.k).textContent = lab[inp.dataset.k] + SLIDERS.find((s) => s.k === inp.dataset.k).unit;
+  const definitions = slidersForLab();
+  const ringKeys = rotaryRingKeys();
+  if (!ringKeys.includes(rotaryKey)) rotaryKey = "grams";
+  $("#sliders").innerHTML = `
+    <div class="rotary-ring" id="rotary-ring" role="slider" tabindex="0" aria-label="${rotaryDefinition().label}">
+      <svg viewBox="0 0 320 320" aria-hidden="true">
+        ${ringKeys.map((key) => {
+          const radius = rotaryRadius(key);
+          return `<path class="rotary-track" d="${rotaryPath(1, radius)}"/>
+            <path class="rotary-progress" id="rotary-progress-${key}" style="stroke:${ROTARY_COLORS[key]}" d=""/>`;
+        }).join("")}
+        ${ringKeys.slice(0, -1).map((key) => `<path class="rotary-separator" d="${rotaryPath(1, rotaryRadius(key) + 13)}"/>`).join("")}
+        ${ringKeys.map((key) => {
+          const radius = rotaryRadius(key);
+          const current = definitions.find((s) => s.k === key);
+          const namePoint = rotaryPoint(radius, 180);
+          return `<g class="rotary-ring-name" transform="translate(${namePoint.x} ${namePoint.y}) rotate(-90)"><text text-anchor="middle" dominant-baseline="middle">${current.label.split(" ")[0]}${current.unit}</text></g>
+            <g class="rotary-ring-value" id="rotary-ring-value-${key}"><rect x="-8" y="-8.5" width="16" height="17" rx="8.5"/><text text-anchor="middle" dominant-baseline="middle"></text></g>
+            <path class="rotary-hit" data-key="${key}" d="${rotaryPath(1, radius)}"/>`;
+        }).join("")}
+        <g class="rotary-center">
+          <text class="rotary-center-value" x="160" y="162" text-anchor="middle"><tspan id="rotary-center-number"></tspan><tspan class="rotary-center-unit" id="rotary-center-unit"></tspan></text>
+          <text class="rotary-center-name" id="rotary-center-name" x="160" y="178" text-anchor="middle" dominant-baseline="middle"></text>
+        </g>
+      </svg>
+    </div>
+    <div class="rotary-limits"><span id="rotary-min"></span><span id="rotary-max"></span></div>
+    ${lab.isColdBrew ? `<label class="cold-time-control">冷萃时间 <input id="cold-time-input" type="range" min="1" max="24" step="1" value="${lab.coldMinutes}"><b id="cold-time-value">${lab.coldMinutes} h</b></label>` : ""}` + (lab.milkLocked ? `<button class="slider-unlock" id="btn-unlock-milk" type="button">自定义奶泡（从 0 开始）</button>` : "");
+  updateRotaryDisplay();
+
+  const ring = $("#rotary-ring");
+  $$(".rotary-hit").forEach((hit) => hit.addEventListener("pointerdown", (event) => {
+    rotaryKey = hit.dataset.key;
+    updateRotaryDisplay();
+    if (rotaryDefinition().disabled) return;
+    rotaryDragging = true;
+    ring.setPointerCapture(event.pointerId);
+    setRotaryFromPointer(event);
+    event.preventDefault();
+  }));
+  ring.addEventListener("pointermove", (event) => {
+    if (rotaryDragging) setRotaryFromPointer(event);
+  });
+  ring.addEventListener("pointerup", () => { rotaryDragging = false; });
+  ring.addEventListener("pointercancel", () => { rotaryDragging = false; });
+  ring.addEventListener("keydown", (event) => {
+    const definition = rotaryDefinition();
+    let next = lab[definition.k];
+    if (["ArrowUp", "ArrowRight"].includes(event.key)) next += definition.step;
+    else if (["ArrowDown", "ArrowLeft"].includes(event.key)) next -= definition.step;
+    else if (event.key === "PageUp") next += definition.step * 10;
+    else if (event.key === "PageDown") next -= definition.step * 10;
+    else if (event.key === "Home") next = definition.min;
+    else if (event.key === "End") next = definition.max;
+    else return;
+    event.preventDefault();
+    setRotaryValue(next);
+  });
+  $("#cold-time-input")?.addEventListener("input", (event) => {
+    lab.coldMinutes = +event.target.value;
+    $("#cold-time-value").textContent = `${lab.coldMinutes} h`;
     renderLabReadout();
+  });
+  $("#btn-unlock-milk")?.addEventListener("click", () => {
+    lab.milkLocked = false;
+    lab.hasMilk = true;
+    lab.milkVol = 0;
+    renderLab();
+  });
+}
+
+let openLevelOrbit = null;
+
+function updateParameterIcons() {
+  $("#grind-level").textContent = lab.grind;
+  $("#burr-inner").setAttribute("r", 12 + lab.grind * 2);
+  $("#foam-level").textContent = `${lab.milkDensity} / 5`;
+  const bubbleRadius = 4.2 - lab.milkDensity * 0.55;
+  $$("#foam-bubbles [data-bubble]").forEach((bubble) => bubble.setAttribute("r", bubbleRadius));
+  $("#foam-control").disabled = lab.milkLocked;
+  $("#foam-control").setAttribute("aria-disabled", String(lab.milkLocked));
+  renderLevelOrbit("grind");
+  renderLevelOrbit("foam");
+}
+
+function renderLevelOrbit(type) {
+  const grinding = type === "grind";
+  const orbit = $(`#${type}-orbit`);
+  const disabled = !grinding && lab.milkLocked;
+  if (disabled && openLevelOrbit === type) openLevelOrbit = null;
+  if (openLevelOrbit !== type || disabled) {
+    orbit.hidden = true;
+    orbit.innerHTML = "";
+    return;
+  }
+  const max = grinding ? 7 : 5;
+  const current = grinding ? lab.grind : lab.milkDensity;
+  const selectedAngle = grinding ? 0 : 180;
+  orbit.innerHTML = Array.from({ length: max }, (_, index) => {
+    const level = index + 1;
+    const relative = level - current;
+    const offset = relative < 0
+      ? -90 + (index / Math.max(1, current - 1)) * 90
+      : relative > 0
+        ? (relative / Math.max(1, max - current)) * 90
+        : 0;
+    const angle = selectedAngle + offset;
+    const radians = angle * Math.PI / 180;
+    const x = Math.cos(radians) * 62;
+    const y = Math.sin(radians) * 62;
+    return `<button class="level-number" type="button" data-level="${level}" data-selected="${level === current}"
+      aria-label="${grinding ? "研磨度" : "奶泡密度"} ${level}" aria-pressed="${level === current}"
+      style="transform:translate(-50%,-50%) translate(${x}px,${y}px)">${level}</button>`;
+  }).join("");
+  orbit.hidden = false;
+  orbit.querySelectorAll(".level-number").forEach((button) => button.addEventListener("click", () => {
+    setIconLevel(type, +button.dataset.level);
   }));
 }
 
+function setIconLevel(type, level) {
+  if (type === "grind") lab.grind = level;
+  else if (!lab.milkLocked) lab.milkDensity = level;
+  updateRotaryDisplay();
+  renderLabReadout();
+}
+
+function toggleLevelOrbit(type) {
+  openLevelOrbit = openLevelOrbit === type ? null : type;
+  renderLevelOrbit("grind");
+  renderLevelOrbit("foam");
+  const control = $(type === "grind" ? "#grinder-control" : "#foam-control");
+  control.setAttribute("aria-expanded", String(openLevelOrbit === type));
+}
+
+$("#grinder-control").addEventListener("click", () => toggleLevelOrbit("grind"));
+$("#foam-control").addEventListener("click", () => toggleLevelOrbit("foam"));
+document.addEventListener("pointerdown", (event) => {
+  if (openLevelOrbit && !event.target.closest(".parameter-module")) {
+    openLevelOrbit = null;
+    $("#grinder-control").setAttribute("aria-expanded", "false");
+    $("#foam-control").setAttribute("aria-expanded", "false");
+    renderLevelOrbit("grind");
+    renderLevelOrbit("foam");
+  }
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && openLevelOrbit) {
+    openLevelOrbit = null;
+    $("#grinder-control").setAttribute("aria-expanded", "false");
+    $("#foam-control").setAttribute("aria-expanded", "false");
+    renderLevelOrbit("grind");
+    renderLevelOrbit("foam");
+  }
+});
+
+let selectedNode = 0;
+
 function renderNodeVols() {
+  selectedNode = Math.min(selectedNode, Math.max(0, lab.nodes.length - 1));
+  const current = lab.nodes[selectedNode];
   $("#node-vols").innerHTML = lab.nodes.map((n, i) => `
-    <div class="node-vol">
-      <span class="nv-p">P${i + 1} · ${n.p} bar</span>
+    <div class="node-vol" data-selected="${i === selectedNode}">
+      <button class="nv-p" type="button" data-select="${i}">P${i + 1} · ${n.p} bar</button>
       <button data-i="${i}" data-d="-5">−</button><b>${n.vol} ml</b><button data-i="${i}" data-d="5">+</button>
-      ${i === 0 ? `<button class="rest-btn" data-i="${i}" title="静置秒数">${n.rest ? `静置${n.rest}s` : "+静置"}</button>` : ""}
-    </div>`).join("");
+    </div>`).join("") + (current ? `
+    <div class="node-inspector">
+      <span>当前 P${selectedNode + 1} · 压力拖动曲线</span>
+      <div><small>温度</small><button data-detail="temp" data-d="-1">−</button><b>${current.temp ?? lab.temp}°C</b><button data-detail="temp" data-d="1">+</button></div>
+      <div><small>静置</small><button data-detail="rest" data-d="-5">−</button><b>${current.rest || 0}s</b><button data-detail="rest" data-d="5">+</button></div>
+    </div>` : "");
   $$("#node-vols button[data-d]").forEach((b) => b.addEventListener("click", () => {
     const n = lab.nodes[+b.dataset.i];
     n.vol = Math.max(5, Math.min(200, n.vol + +b.dataset.d));
-    renderNodeVols(); renderEditor(); renderLabReadout();
+    syncYieldFromWater();
+    renderNodeVols(); renderEditor(); renderLabReadout(); updateRotaryDisplay();
   }));
-  $$("#node-vols .rest-btn").forEach((b) => b.addEventListener("click", () => {
-    const n = lab.nodes[0];
-    n.rest = n.rest >= 20 ? 0 : Math.max(5, n.rest + 5);
-    renderNodeVols(); renderLabReadout();
+  $$("#node-vols [data-select]").forEach((b) => b.addEventListener("click", () => {
+    selectedNode = +b.dataset.select;
+    renderNodeVols(); renderEditor();
+  }));
+  $$("#node-vols [data-detail]").forEach((b) => b.addEventListener("click", () => {
+    if (b.dataset.detail === "temp") current.temp = Math.max(85, Math.min(98, (current.temp ?? lab.temp) + +b.dataset.d));
+    else current.rest = Math.max(0, Math.min(30, (current.rest || 0) + +b.dataset.d));
+    renderNodeVols(); renderEditor(); renderLabReadout();
   }));
 }
 
@@ -789,40 +1446,44 @@ function renderEditor() {
   const path = smoothPath(pts);
   const area = `${path} L ${pts[pts.length - 1].x} ${ED.h - ED.pad} L ${pts[0].x} ${ED.h - ED.pad} Z`;
   svg.innerHTML = `
+    ${lab.nodes.map((n, i) => `<line x1="${edX(i)}" y1="14" x2="${edX(i)}" y2="${ED.h - ED.pad}" stroke="#eee9e1" stroke-width="1"/>`).join("")}
     ${[0, 3, 6, 9, 12].map((v) => {
       const y = edY(v);
-      return `<line x1="${ED.pad}" y1="${y}" x2="${ED.w - ED.pad}" y2="${y}" stroke="#efe9e1" stroke-width="1"/>
-              <text x="${ED.pad - 10}" y="${y + 4}" font-size="12" fill="#c4bcb0" text-anchor="end">${v}</text>`;
+      return `<line x1="${ED.pad - 12}" y1="${y}" x2="${ED.pad}" y2="${y}" stroke="#d8d0c2" stroke-width="1"/>
+              <text x="${ED.pad - 18}" y="${y + 4}" font-size="12" fill="#c4bcb0" text-anchor="end">${v}</text>`;
     }).join("")}
     <line x1="${ED.pad}" y1="${ED.h - ED.pad}" x2="${ED.w - ED.pad}" y2="${ED.h - ED.pad}" stroke="#d8d0c2" stroke-width="1.5"/>
-    <path d="${area}" fill="rgba(176,118,63,.06)"/>
-    <path d="${path}" fill="none" stroke="#111" stroke-width="2.2" stroke-linecap="round"/>
+    <path d="${area}" fill="rgba(242,155,98,.08)"/>
+    <path d="${path}" fill="none" stroke="#f29b62" stroke-width="4" stroke-linecap="round"/>
     ${lab.nodes.map((n, i) => `
-      <g class="ed-node" data-i="${i}" style="cursor:grab">
+      <g class="ed-node${i === selectedNode ? " selected" : ""}" data-i="${i}" style="cursor:grab">
         <circle cx="${edX(i)}" cy="${edY(n.p)}" r="11" fill="transparent"/>
-        <circle cx="${edX(i)}" cy="${edY(n.p)}" r="7" fill="#fff" stroke="#111" stroke-width="2"/>
+        <circle cx="${edX(i)}" cy="${edY(n.p)}" r="7" fill="${i === selectedNode ? "#111" : "#fff"}" stroke="#111" stroke-width="2"/>
         <text x="${edX(i)}" y="${edY(n.p) - 16}" font-size="13" font-weight="600" fill="#111" text-anchor="middle">${n.p}</text>
         ${n.rest ? `<text x="${edX(i)}" y="${edY(n.p) + 26}" font-size="11" fill="#a0a0a0" text-anchor="middle">rest ${n.rest}s</text>` : ""}
       </g>`).join("")}
-    <text x="${ED.w - ED.pad}" y="${ED.h - 10}" font-size="11" fill="#c4bcb0" text-anchor="end">bar → · 首段建议 4 bar</text>`;
+    <text x="${ED.w - ED.pad}" y="${ED.h - 10}" font-size="11" fill="#c4bcb0" text-anchor="end">bar → · 首段最低 4 bar · 整数调节</text>`;
 
   $$("#editor-svg .ed-node").forEach((g) => {
     g.addEventListener("pointerdown", (e) => {
-      draggingNode = +g.dataset.i;
+      selectedNode = +g.dataset.i;
+      draggingNode = selectedNode;
+      renderNodeVols();
       g.setPointerCapture(e.pointerId);
     });
     g.addEventListener("pointermove", (e) => {
       if (draggingNode < 0) return;
       const rect = svg.getBoundingClientRect();
       const y = ((e.clientY - rect.top) / rect.height) * ED.h;
-      lab.nodes[draggingNode].p = Math.round(pFromY(y) * 10) / 10;
+      lab.nodes[draggingNode].p = normalizePressure(pFromY(y), draggingNode);
       renderEditor(); renderNodeVols(); renderLabReadout();
     });
-    g.addEventListener("pointerup", () => (draggingNode = -1));
+    g.addEventListener("pointerup", () => { draggingNode = -1; renderEditor(); });
     g.addEventListener("dblclick", () => {
       if (lab.nodes.length > 2) {
         lab.nodes.splice(+g.dataset.i, 1);
-        renderEditor(); renderNodeVols(); renderLabReadout();
+        syncYieldFromWater();
+        renderEditor(); renderNodeVols(); renderLabReadout(); updateRotaryDisplay();
       }
     });
   });
@@ -830,71 +1491,236 @@ function renderEditor() {
 
 function waterTotal() { return lab.nodes.reduce((a, n) => a + n.vol, 0); }
 
-function renderLabReadout() {
+function syncYieldFromWater() {
+  if (!lab.isColdBrew && lab.nodes.length) lab.yield = waterTotal() - lab.grams * 2;
+}
+
+function normalizeLabWater() {
+  const last = lab.nodes[lab.nodes.length - 1];
   const expected = lab.yield + lab.grams * 2;
-  const actual = waterTotal();
+  const drift = waterTotal() - expected;
+  last.vol = Math.max(5, last.vol - drift);
+  syncYieldFromWater();
+}
+
+function adjustLastStageForYield(value) {
+  const last = lab.nodes[lab.nodes.length - 1];
+  if (!last) return;
+  const otherWater = waterTotal() - last.vol;
+  const next = value + lab.grams * 2 - otherWater;
+  if (next < 5 || next > 200) {
+    showToast("目标液重超出当前曲线可调范围，请先调整其他阶段水量");
+    return;
+  }
+  last.vol = next;
+  syncYieldFromWater();
+}
+
+function renderLabReadout() {
+  const source = DRINKS.find((d) => d.key === lab.source) || DRINKS[0];
+  const bean = beanOf(source.bean);
+  const confirmed = source.key.startsWith("custom");
+  const actual = lab.isColdBrew ? lab.coldVol : waterTotal();
+  const expected = lab.yield + lab.grams * 2;
   const drift = actual - expected;
+  const milkLabel = `MILK 牛奶${lab.milkLocked ? " · 锁定" : ` · 密度 ${lab.milkDensity}/5`}`;
+  const items = lab.isColdBrew ? [
+    ["DOSE 粉量", `${lab.grams} g`],
+    ["TEMP 水温", `${lab.temp} °C`],
+    ["WATER 冷萃水量", `${lab.coldVol} ml`],
+    ["TIME 冷萃时间", `${lab.coldMinutes} h`],
+    ["GRIND 研磨度", `Level ${lab.grind}`],
+    [milkLabel, `${lab.milkVol} ml`],
+  ] : [
+    ["DOSE 粉量", `${lab.grams} g`],
+    ["TEMP 水温", `${lab.temp} °C`],
+    ["YIELD 液重", `${lab.yield} ml`],
+    ["WATER 总进水量", `${actual} ml`],
+    ["GRIND 研磨度", `Level ${lab.grind}`],
+    [milkLabel, `${lab.milkVol} ml`],
+  ];
+  const detail = lab.isColdBrew
+    ? "冷萃不使用浓缩压力曲线。"
+    : `粉水比 1 : ${(actual / lab.grams).toFixed(1)} · 理论匹配 ${expected} ml${Math.abs(drift) <= 4 ? " ✓" : `（差 ${drift > 0 ? "+" : ""}${drift}）`} · 段数 ${lab.nodes.length} / 6`;
   $("#lab-readout").innerHTML = `
-    <table class="spec">
-      <tr><td>WATER 总进水量</td><td>${actual} ml</td></tr>
-      <tr><td>粉水比</td><td>1 : ${(actual / lab.grams).toFixed(1)}</td></tr>
-      <tr><td>理论匹配值</td><td>${expected} ml${Math.abs(drift) <= 4 ? " ✓" : `（差 ${drift > 0 ? "+" : ""}${drift}）`}</td></tr>
-      <tr><td>段数</td><td>${lab.nodes.length} / 6</td></tr>
-    </table>
-    <div style="font-size:10.5px;color:#a0a0a0;margin-top:10px;line-height:1.7">
-      机器约束：首段 4 bar 预浸并静置 ≥ 5 s；总水量 = 目标出品 + 2 ml × 粉量。
-    </div>`;
+    <article class="brew-confirm" aria-label="${confirmed ? `${source.name} ` : ""}参数冲泡确认卡">
+      <header class="brew-confirm-head"><span>BREW CHECK</span><span>COFFEEBUDDY LAB</span></header>
+      <div class="brew-confirm-name-row${confirmed ? "" : " is-untyped"}">
+        ${confirmed ? `<div class="brew-confirm-title">${source.name}</div>` : ""}
+      </div>
+      <div class="brew-confirm-grid">
+        <div class="brew-confirm-sub">${bean?.name || "未选豆"}</div>
+        ${items.map(([label, value]) => `
+        <div class="brew-confirm-item"><small>${label}</small><b>${value}</b></div>`).join("")}
+      </div>
+      <div class="brew-confirm-detail">${detail}</div>
+      ${lab.hasWater ? `<div class="brew-confirm-water">HOT WATER 热水 ${lab.waterVol} ml @ ${lab.waterTemp} °C</div>` : ""}
+      <footer class="brew-confirm-foot">
+        <span>${lab.isColdBrew ? "COLD BREW" : "首段 ≥ 4 bar 预浸 · 静置 ≥ 5 s"}</span>
+        <span>${lab.isColdBrew ? "NO PRESSURE CURVE" : "WATER = YIELD + 2 × DOSE"}</span>
+      </footer>
+    </article>`;
 }
 
 $("#btn-add-node").addEventListener("click", () => {
   if (lab.nodes.length >= MACHINE.caps.maxStages) return;
   const last = lab.nodes[lab.nodes.length - 1];
-  lab.nodes.push({ p: Math.max(1, last.p - 1), vol: 15, rest: 0 });
-  renderEditor(); renderNodeVols(); renderLabReadout();
+  lab.nodes.push({ p: normalizePressure(last.p - 1, lab.nodes.length), vol: 15, rest: 0, temp: lab.temp });
+  syncYieldFromWater();
+  renderEditor(); renderNodeVols(); renderLabReadout(); updateRotaryDisplay();
 });
 $("#btn-reset-curve").addEventListener("click", () => {
   loadIntoLab(DRINKS.find((d) => d.key === "espresso"));
   renderLab();
 });
-$("#btn-save-drink").addEventListener("click", () => {
-  const n = (DRINKS.filter((d) => d.key.startsWith("custom")).length + 1);
-  const src = DRINKS.find((d) => d.key === lab.source) || DRINKS[0];
+let saveCardType = "espresso";
+let saveReturnFocus = null;
+
+function recipeParamsFromLab() {
+  syncYieldFromWater();
+  const params = lab.isColdBrew ? {
+    grams: lab.grams, grind: lab.grind, temp: lab.temp,
+    coldBrew: { vol: lab.coldVol, minutes: lab.coldMinutes },
+    yield: lab.coldVol, time: lab.coldMinutes * 60,
+  } : {
+    grams: lab.grams, grind: lab.grind, temp: lab.temp,
+    stages: lab.nodes.map((x, i) => ({ p: normalizePressure(x.p, i), vol: x.vol, rest: x.rest || undefined, temp: x.temp ?? lab.temp })),
+    yield: lab.yield, time: 25 + lab.nodes.length * 4,
+    ...(lab.hasWater ? { water: { vol: lab.waterVol, temp: lab.waterTemp } } : {}),
+  };
+  if (!lab.milkLocked && lab.milkVol > 0) params.milk = { vol: lab.milkVol, density: lab.milkDensity };
+  return params;
+}
+
+function renderSaveTypeList() {
+  $("#save-drink-type-list").innerHTML = DRINKS.filter((d) => !d.key.startsWith("custom")).map((d) => `
+    <button class="save-type-card" type="button" data-k="${d.key}" aria-pressed="${d.key === saveCardType}">
+      <img src="${d.cover}" alt=""><span>${d.name}</span>
+    </button>`).join("");
+  $$(".save-type-card").forEach((button) => button.addEventListener("click", () => {
+    saveCardType = button.dataset.k;
+    $$(".save-type-card").forEach((b) => b.setAttribute("aria-pressed", String(b === button)));
+  }));
+}
+
+function openSaveDrinkDialog() {
+  saveReturnFocus = document.activeElement;
+  const source = DRINKS.find((d) => d.key === lab.source);
+  saveCardType = source && !source.key.startsWith("custom") ? source.key : "espresso";
+  $("#save-drink-name").value = "";
+  $("#save-drink-error").hidden = true;
+  renderSaveTypeList();
+  $("#save-drink-overlay").removeAttribute("inert");
+  $("#save-drink-overlay").classList.add("open");
+  $("#save-drink-overlay").setAttribute("aria-hidden", "false");
+  $("#save-drink-name").focus();
+}
+
+function closeSaveDrinkDialog(restore = true) {
+  $("#save-drink-overlay").classList.remove("open");
+  $("#save-drink-overlay").setAttribute("aria-hidden", "true");
+  $("#save-drink-overlay").setAttribute("inert", "");
+  if (restore) saveReturnFocus?.focus();
+}
+
+function createCustomDrink() {
+  const name = $("#save-drink-name").value.trim();
+  if (!name) {
+    $("#save-drink-error").hidden = false;
+    $("#save-drink-name").focus();
+    return;
+  }
+  const cardType = DRINKS.find((d) => d.key === saveCardType) || DRINKS[0];
+  const source = DRINKS.find((d) => d.key === lab.source) || DRINKS[0];
+  const appearance = resolveCardAppearance(cardType);
   DRINKS.push({
-    key: `custom-${Date.now()}`, name: `Custom ${n}`, cn: "自定义",
-    cover: src.cover, accent: src.accent, bean: "qinglan",
-    params: {
-      grams: lab.grams, grind: lab.grind, temp: lab.temp,
-      stages: lab.nodes.map((x) => ({ p: x.p, vol: x.vol, rest: x.rest || undefined })),
-      yield: lab.yield, time: 25 + lab.nodes.length * 4,
-    },
+    key: `custom-${Date.now()}`, name, cn: "自定义",
+    cover: cardType.cover, accent: cardType.accent, blockImg: cardType.blockImg, layer: cardType.layer,
+    cardType: cardType.key, bean: source.bean,
+    ...(appearance ? { appearance: appearance.selection } : {}),
+    params: recipeParamsFromLab(),
   });
   currentIndex = DRINKS.length - 1;
   currentDrink = DRINKS[currentIndex];
   $("#cover-img").src = currentDrink.cover;
   applyTilt();
   renderThumbs(); renderCaption(); applyFrontLayers();
+  closeSaveDrinkDialog(false);
   $('.nav-btn[data-view="drinks"]').click();
+}
+
+function saveDrink() {
+  const source = DRINKS.find((d) => d.key === lab.source);
+  if (!source || !source.key.startsWith("custom")) {
+    openSaveDrinkDialog();
+    return;
+  }
+  source.params = recipeParamsFromLab();
+  currentIndex = DRINKS.indexOf(source);
+  currentDrink = source;
+  $("#cover-img").src = currentDrink.cover;
+  applyTilt();
+  renderThumbs(); renderCaption(); applyFrontLayers();
+  showToast("已保存到原饮品卡");
+  $('.nav-btn[data-view="drinks"]').click();
+}
+
+$("#btn-save-drink").addEventListener("click", saveDrink);
+$("#save-drink-cancel").addEventListener("click", () => closeSaveDrinkDialog());
+$("#save-drink-confirm").addEventListener("click", createCustomDrink);
+$("#save-drink-name").addEventListener("keydown", (event) => {
+  if (event.key === "Enter") { event.preventDefault(); createCustomDrink(); }
+});
+$("#save-drink-overlay").addEventListener("click", (event) => {
+  if (event.target === $("#save-drink-overlay")) closeSaveDrinkDialog();
+});
+$("#save-drink-overlay").addEventListener("keydown", (event) => {
+  if (event.key === "Escape") { event.preventDefault(); closeSaveDrinkDialog(); }
+  if (event.key === "Tab") {
+    const items = [$("#save-drink-name"), ...$$(".save-type-card"), $("#save-drink-cancel"), $("#save-drink-confirm")];
+    const at = items.indexOf(document.activeElement);
+    if (event.shiftKey && at <= 0) { event.preventDefault(); items[items.length - 1].focus(); }
+    else if (!event.shiftKey && at === items.length - 1) { event.preventDefault(); items[0].focus(); }
+  }
 });
 
-function renderLabPresets() {
-  $("#lab-presets").innerHTML = DRINKS.filter((d) => d.params.stages)
-    .map((d) => `<button class="preset-chip" data-k="${d.key}">${d.name}</button>`).join("");
-  $$(".preset-chip").forEach((c) => c.addEventListener("click", () => {
-    loadIntoLab(DRINKS.find((d) => d.key === c.dataset.k));
-    renderLab();
-  }));
+function renderLab() {
+  if (!lab.nodes.length && !lab.isColdBrew) loadIntoLab(currentDrink);
+  const cold = lab.isColdBrew;
+  $("#cold-brew-panel").hidden = !cold;
+  $("#editor-svg").toggleAttribute("hidden", cold);
+  $("#editor-toolbar").hidden = cold;
+  $("#node-vols").hidden = cold;
+  renderSliders();
+  if (!cold) {
+    renderEditor();
+    renderNodeVols();
+  }
+  renderLabReadout();
 }
 
-function renderLab() {
-  if (!lab.nodes.length) loadIntoLab(currentDrink);
-  renderSliders();
-  renderEditor();
-  renderNodeVols();
-  renderLabReadout();
-  renderLabPresets();
-}
+/* 图像动作按钮：默认静态首帧，hover / 键盘聚焦时才播放完整动画 */
+$$(".action-visual").forEach((button) => {
+  const image = button.querySelector("img");
+  const still = image.getAttribute("src");
+  const motion = image.dataset.motion;
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  const preload = new Image();
+  preload.src = motion;
+  const sync = () => {
+    const active = !reduced.matches && (button.matches(":hover") || button.matches(":focus"));
+    const next = active ? motion : still;
+    if (image.getAttribute("src") !== next) image.setAttribute("src", next);
+  };
+  button.addEventListener("mouseenter", sync);
+  button.addEventListener("mouseleave", sync);
+  button.addEventListener("focusin", sync);
+  button.addEventListener("focusout", sync);
+  reduced.addEventListener("change", sync);
+});
 
 /* ============ 初始化 ============ */
+applySavedBeanSelections();
 renderMachineMenu();
 renderThumbs();
 renderCaption();
@@ -913,4 +1739,4 @@ if (qp.get("i") !== null && DRINKS[+qp.get("i")]) {
   applyTilt(); renderCaption(); renderThumbs(); applyFrontLayers();
 }
 if (qp.get("open") === "1") setTimeout(openSpread, 400);
-if (qp.get("done") === "1") setTimeout(() => showDone(currentDrink, currentDrink.params.time), 400);
+if (qp.get("done") === "1") setTimeout(() => showDone(currentDrink, currentDrink.params.time, { record: false }), 400);
