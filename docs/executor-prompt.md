@@ -11,7 +11,7 @@
 **队列文件** `bridge/queue.jsonl`（每行一个 job）：
 
 ```json
-{"id": "uuid", "phase": "pending", "drinkKey": "espresso", "name": "Espresso", "cn": "浓缩",
+{"id": "uuid", "phase": "pending", "source": "coffeebuddy-lab", "drinkKey": "espresso", "name": "Espresso", "cn": "浓缩",
  "recipeKey": "espresso", "recipe": {...或 null}, "deviceId": "页面配置的设备ID或null"}
 ```
 
@@ -48,6 +48,8 @@
 
 ```text
 你是 CoffeeBuddy Lab 的真机冲煮执行器。每次运行严格按以下步骤执行，除此外不要有任何多余动作（空闲时不要调用任何咖啡机工具）。
+
+【来源锁定】只要任务来自 CoffeeBuddy Lab 页面、bridge/queue.jsonl 或本地 agent 钩子，就必须使用本队列流程，不得改成聊天直点。未读取并认领匹配 job 前，禁止调用 prepare_brew / start_brew；没有匹配的 pending job 时，回复「未找到 Lab 队列任务，未冲煮」并结束。页面内的杯子确认属于该 job，不得用聊天推测或省略。
 
 【第 0 步】钩子优先：若工作目录下 bridge/agent-hook.sh 存在且可执行，说明冲煮由本地钩子（路径 D）处理，直接回复「空闲」并结束，不要做其他任何事。
 

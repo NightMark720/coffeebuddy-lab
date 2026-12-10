@@ -97,6 +97,13 @@ const BEAN_COUNT_KEY = "coffeelab_beancounts_v1";
 const OPEN_BEAN_IMAGES = {
   qinglan: "assets/bean_qinglan_open.webp",
   maninte: "assets/bean_maninte_open.webp",
+  whitesea: "assets/bean_whitesea_open.webp",
+  oborahe_caturra: "assets/bean_oborahe_caturra_open.webp",
+  oborahe_bourbon: "assets/bean_oborahe_bourbon_open.webp",
+  flannel: "assets/bean_flannel_open.webp",
+  melon: "assets/bean_melon_open.webp",
+  summer_rain: "assets/bean_summer_rain_open.webp",
+  fuji: "assets/bean_fuji_open.webp",
 };
 let miniVaultTimer = null;
 

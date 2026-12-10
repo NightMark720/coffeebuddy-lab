@@ -24,9 +24,16 @@ npm run dev -- --host 127.0.0.1 --port 7101
 ```
 
 - 只用卡片 / 参数调节 / 模拟冲煮：到此为止，不用配 agent。
-- 要真机冲煮：继续下面第 2 步，三条路选一条。
+- 要真机冲煮：继续下面第 2 步，四条路选一条。
 
-## 第 2 步：真机冲煮，三条路选一条
+### 页面快速上手
+
+- **选豆**：饮品页左下包装支持 hover／键盘聚焦开口预览；点击进入迷你豆仓，可用鼠标滚轮或触控板横向浏览。选择结果按饮品保存在当前浏览器。
+- **调节与保存**：从顶部「调节」或饮品展开页的「调节参数」进入。四环依次控制奶泡量／牛奶、粉量、水温和液重；保存前核对 BREW CHECK 确认卡。
+- **图像动作**：展开页的冲煮、调节、模拟和合上默认显示静态图，hover／键盘聚焦时播放动画；系统开启“减少动态效果”时保持静态。
+- **包装素材**：`assets/bean_*_package.webp` 是默认包装，`assets/bean_*_open.webp` 是对应开口状态。每款豆子使用自己的素材，不要互相替换。
+
+## 第 2 步：真机冲煮，四条路选一条
 
 所有路径都依赖同一个 coffeebuddy MCP 服务：`https://cmap.citaly.com/mcp`（Streamable HTTP + OAuth，首次连接会引导登录你自己的 CoffeeBuddy 账号）。
 
@@ -41,10 +48,11 @@ HTML 负责交互和参数，当前聊天窗口负责冲泡分发——页面调
 ```
 你是我的咖啡机助手。我的 Citaly 咖啡机已绑定在 coffeebuddy 里。项目目录在 <你的项目绝对路径>。
 
+来源锁定：凡是我从 CoffeeBuddy Lab 页面、bridge/queue.jsonl 或本地 agent 钩子发起的任务，只能走 A 队列模式，禁止转成 B 直点，禁止绕过页面确认和队列直接调用 prepare_brew / start_brew。没有匹配的 pending job 时不得冲煮；存在 pending / claimed Lab job 时，不得另起一杯直点。
 两种用法：
 A. 队列模式：我已在页面（项目目录起的 http://127.0.0.1:7100）调好参数并点了「真机冲煮」，任务在 bridge/queue.jsonl 里。
    我说「开始」时：读取队列认领第一条 pending job，严格按 docs/executor-prompt.md 的【第 3 步】到【第 7 步】执行（机器发现与预检 → prepare_brew → start_brew → 每 3 秒查进度写入 bridge/status.json → 终态）。页面会实时显示进度。
-B. 直点模式：我说「冲一杯 XX」时：list_devices 找到我的机器（只有一台就直接用），get_device_context 预检（在线、空闲、ready=true 且无 blockers），prepare_brew（recipe_key 用菜单名），等我确认杯子放好再 start_brew，然后每 3 秒 get_command_result 报进度。
+B. 直点模式：仅在没有任何 pending / claimed Lab job、且我明确在聊天中单独点单时使用。我说「冲一杯 XX」时：list_devices 找到我的机器（只有一台就直接用），get_device_context 预检（在线、空闲、ready=true 且无 blockers），prepare_brew（recipe_key 用菜单名），等我确认杯子放好再 start_brew，然后每 3 秒 get_command_result 报进度。
 安全要求：任何提交不确定时只重查不重复提交；任务认领后必须在 status.json 写进度；只冲队列里有的或我点名的饮品。
 ```
 
@@ -105,6 +113,7 @@ chmod +x bridge/agent-hook.sh
 - **页面缩略图裂了？** 确认是从仓库完整克隆的，`assets/` 目录在。
 - **内嵌预览点击「真机冲煮」没反应？** 请拉取当前版本。页面已改用内置确认框和轻提示，不再依赖 WebView 可能屏蔽的原生 `confirm()` / `alert()`。
 - **更新后仍像旧版？** 本地 CSS、JS 引用已带版本号；继续修改前端时同步更新 `index.html` 中的 `?v=` 参数，再刷新预览。
+- **旧版本 agent 绕过 Lab 直接冲煮？** 拉取当前版本后，路径 A 重新粘贴启动词，路径 B／C 更新执行器提示词；路径 D 还需重新复制 `bridge/agent-hook.example.sh` 为 `bridge/agent-hook.sh` 并赋予执行权限。已有的 `agent-hook.sh` 不会随 `git pull` 自动更新。
 - **确认真机冲煮后机器不动？** 当前聊天执行路径需要再回聊天发送「开始」；确认框和进度页都会提示。需要点击后自动执行时，选择上面的本地钩子或定时任务。
 - **真机冲煮报错「水量与目标液重不匹配」？** 自定义配方需满足：各段水量之和 = 目标液重 + 2 × 粉量。页面侧已自动配平；路径 A 手搓配方时自己算一下。
 - **不想用了？** 停掉 `server.py` 和定时任务即可，机器不受影响。
