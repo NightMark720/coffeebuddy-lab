@@ -2,7 +2,7 @@
 
 把一杯咖啡做成一张可以收藏的冲泡卡。选豆、贴上风味、调好配方，先在浏览器里模拟一遍，再把这一杯交给 Citaly 咖啡机。
 
-[让 Agent 帮我安装](docs/install-prompt.md) · [手动安装与排错](docs/friend-setup.md) · [真机测试记录](docs/brew-follow-ups.md)
+[正式版 v0.2.0](https://github.com/NightMark720/coffeebuddy-lab/releases/tag/v0.2.0) · [让 Agent 帮我安装](docs/install-prompt.md) · [手动安装与排错](docs/friend-setup.md) · [真机测试记录](docs/brew-follow-ups.md)
 
 <p>
   <img src="assets/cover_espresso.jpg" width="29%" alt="Espresso 卡面">
