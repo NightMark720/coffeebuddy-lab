@@ -3,13 +3,13 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>CoffeeBuddy Lab — 饮品 / 调节 / 豆仓</title>
+<title>CoffeeBuddy Lab v0.3.0-beta.1 — 饮品 / 调节 / 豆仓</title>
 <link rel="icon" href="data:,">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <link href="https://fonts.cdnfonts.com/css/misans" rel="stylesheet" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="css/style.css?v=20261213.7">
+<link rel="stylesheet" href="css/style.css?v=20261213.11">
 <link rel="stylesheet" href="css/sticker-book.css?v=20261213.5">
 <link rel="stylesheet" href="css/bean-pack.css?v=20261213.5">
 </head>
@@ -28,15 +28,32 @@
       <span class="language-code" id="language-code">EN</span>
     </button>
     <div class="machine-wrap" id="machine-control">
-      <button class="machine machine-trigger" id="machine-trigger" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="machine-menu">
+      <button class="machine machine-trigger" id="machine-trigger" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="machine-menu">
         <span class="dot off" id="machine-dot"></span>
         <span id="machine-name" data-i18n-ignore>CoffeeBuddy</span>
         <span class="machine-sub" id="machine-status">冲煮前核对设备</span>
         <svg class="machine-chevron" viewBox="0 0 12 8" aria-hidden="true"><path d="m2 2 4 4 4-4"/></svg>
       </button>
-      <div class="machine-menu" id="machine-menu" role="menu" hidden>
-        <div class="machine-menu-label">切换机器</div>
+      <div class="machine-menu" id="machine-menu" role="dialog" aria-label="咖啡机连接" hidden>
+        <div class="connection-tabs">
+          <button type="button" id="mode-direct" aria-pressed="false">直接连接</button>
+          <button type="button" id="mode-codex" aria-pressed="false" data-i18n-ignore>Codex CLI</button>
+        </div>
+        <div class="connection-row">
+          <strong>我的咖啡机</strong>
+          <button type="button" id="machine-refresh" hidden>刷新设备</button>
+        </div>
         <div id="machine-options"></div>
+        <p id="connection-note" role="status"></p>
+        <button type="button" class="connection-primary" id="machine-login" hidden>登录 CoffeeBuddy ↗</button>
+        <form id="machine-pair" hidden>
+          <input id="machine-code" aria-label="六位配对码" placeholder="六位配对码" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" required>
+          <button type="submit" class="connection-primary">配对</button>
+        </form>
+        <div class="connection-row">
+          <button type="button" id="machine-add" aria-expanded="false" hidden>＋ 配对咖啡机</button>
+          <button type="button" id="machine-logout" hidden>退出登录</button>
+        </div>
       </div>
     </div>
   </div>
@@ -423,11 +440,12 @@
 <script src="js/data.js?v=20261213.10"></script>
 <script src="js/library.js?v=20261212"></script>
 <script src="js/bean-assets.js?v=20261213.4"></script>
-<script src="js/i18n.js?v=20261213.10"></script>
+<script src="js/i18n.js?v=20261213.14"></script>
 <script src="js/card-custom.js?v=20261213.2"></script>
 <script src="js/flavor-filter.js?v=20261213.4"></script>
 <script src="js/bean-pack.js?v=20261213.4"></script>
-<script src="js/app.js?v=20261213.10"></script>
+<script src="js/connection.js?v=20261213.13"></script>
+<script src="js/app.js?v=20261213.14"></script>
 <script src="js/sticker-book.js?v=20261213.4"></script>
 </body>
 </html>

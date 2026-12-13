@@ -54,6 +54,15 @@ def report(jid, state, receipt):
         now = round(time.time(), 3)
         timeline = prev["timeline"]
         timeline.setdefault(state, now)
+        if "firstPollSent" in receipt and "firstPollReceived" in receipt:
+            timeline.setdefault("firstPollSent", receipt["firstPollSent"])
+            timeline.setdefault("firstPollReceived", receipt["firstPollReceived"])
+            timeline.setdefault("firstPollResult", receipt.get("action") or receipt.get("firstPollPhase") or state)
+        if state == "starting" and isinstance(receipt.get("checked"), (int, float)):
+            timeline["checked"] = receipt["checked"]
+        if state in {"starting", "submitted"} and type(receipt.get("httpReused")) is bool:
+            step = "recheck" if state == "starting" else "start"
+            timeline.setdefault("httpReuse", {})[step] = receipt["httpReused"]
         if state == "brewing":
             timeline.setdefault("firstWork", now)
             if receipt.get("action"):
@@ -78,7 +87,7 @@ def report(jid, state, receipt):
 def timings(jid):
     """Return observed latencies in ms, without device or recipe details."""
     timeline = server.read_status()[jid].get("timeline", {})
-    for action in ("steaming", "make_milk_foam"):
+    for action in ("grind_beans", "steaming", "make_milk_foam"):
         if action in timeline.get("actions", {}):
             timeline[action] = timeline["actions"][action]
     direct = "requested" in timeline
@@ -97,8 +106,14 @@ def timings(jid):
         segments.update({
             "connectionWait": ("requested", "connected"),
             "deviceChecks": ("connected", "preparing"),
+            "deviceList": ("connected", "listed"),
+            "deviceContext": ("listed", "preparing"),
+            "confirmToRecheck": ("confirmed", "checked"),
             "preview": ("requested", "prepared"),
             "confirmToStart": ("confirmed", "starting"),
+            "firstPollWait": ("submitted", "firstPollSent"),
+            "firstPollRequest": ("firstPollSent", "firstPollReceived"),
+            "confirmToGrind": ("confirmed", "grind_beans"),
             "confirmToSteam": ("confirmed", "steaming"),
             "confirmToFoam": ("confirmed", "make_milk_foam"),
             "completionWait": ("awaiting_completion", "done"),

@@ -1,29 +1,29 @@
 # 让 Agent 安装和使用 CoffeeBuddy Lab
 
-按需要复制一段给能操作你电脑的 Agent。只想体验界面，复制第一段即可。真机功能另外需要本机 Codex CLI 和 CoffeeBuddy 授权。
+复制第一段给能读取本地文件、运行终端命令的 Agent，并附上 ZIP 或解压目录。只支持聊天的 Agent 可指导你按 [README](../README.md) 手动启动。Lab 自己处理直连授权，无需给 Agent 添加 MCP。
 
 ## 首次安装与打开
 
 ```text
-请帮我在本机安装并打开 CoffeeBuddy Lab。
-仓库 https://github.com/NightMark720/coffeebuddy-lab
-
-先检查本地是否已有这个仓库。有就复用，没有就把 main 克隆到可写的新目录。阅读 docs/friend-setup.md。
-检查 Python 3，在仓库根目录运行 python3 server.py，Windows 可用 py -3 server.py。保持进程运行。
-如果 7100 已经是这个 Lab，直接复用。若其他程序占用，使用空闲的回环端口，不要终止其他程序。
-验证首页和 /api/library 可用，只报告检查结果，不输出个人库内容。帮我打开饮品页，告诉我地址和停止方法。
-本轮只安装本地面板，不配置定时任务或钩子，不绑定设备，不启动真机。
+请在本机启动 CoffeeBuddy Lab v0.3.0-beta.1。优先使用我提供的内测包或解压目录。
+如果没有本地副本，从 https://github.com/NightMark720/coffeebuddy-lab/releases/tag/v0.3.0-beta.1 下载 CoffeeBuddy-Lab-v0.3.0-beta.1.zip 和对应的 .zip.sha256，核对 SHA-256 一致后解压。
+完整解压到新的可写目录，已有解压目录就直接使用。不要拉取 GitHub main 或覆盖旧版。
+先读 README.md，核对 package.json 版本及 Python 3。无需安装 Codex CLI 或配置 MCP。
+在含 server.py 的目录启动 python3 server.py --open，Windows 用 py -3 server.py --open，保持服务运行。
+仅监听 127.0.0.1。若 7100 已在运行同一版本就复用。遇到旧版 Lab 请先提醒我，不要并行启动或结束其他进程。
+验证首页版本和 /api/library 的 ok 字段，告诉我地址和停止方法。不要输出个人库或凭据。
+只打开面板，不代为授权、配对、冲煮或设置自动任务。需要连接时请指引我在右上角选择「直接连接」自行登录。
 ```
 
 ## 连接真机并只读检查
 
 ```text
 请按 CoffeeBuddy Lab 的 docs/friend-setup.md 配置真机连接。
-检查启动 Lab 的环境能否找到 codex，以及 Codex 中是否已有名为 coffeebuddy 的 MCP 服务。
-仅在缺失时添加 https://cmap.citaly.com/mcp 。遇到不同地址或账号时先告知我，不覆盖现有配置。
-需要 OAuth 时让我在浏览器中登录，不索取令牌。通过 list_devices 只读检查绑定情况。
-没有设备就告诉我如何配对。多台时等我选定目标，再通过本机环境变量指定，设备编号不写入仓库。
-只对选定设备调用 get_device_context，报告是否在线、空闲、就绪以及阻塞原因。分别说明页面和真机连接是否可用。
+先检查本地版本是否已有右上角「直接连接」入口。已有可用 Codex 连接时保留它，未经确认不要切换账号。
+如果没有 Codex CLI，请使用「直接连接」，无需为了 Lab 安装 Codex。旧版没有此入口时请说明版本限制。
+引导我在浏览器亲自登录 CoffeeBuddy。不要索取令牌、代输配对码或操作已有任务。
+仅用「刷新设备」检查连接，分别告诉我面板能否打开、有无绑定设备、是否需要我选择目标。
+如需配对，请指出「＋ 配对咖啡机」入口，让我自己完成。不要公开设备编号或原始响应。
 不要调用 prepare_brew 或 start_brew，不要操作已有任务，也不要点击冲泡确认按钮。
 ```
 
@@ -33,7 +33,7 @@
 帮我重新打开本机 CoffeeBuddy Lab 的饮品页。先检查已有服务，能访问就复用，否则在原仓库启动。保留原来的个人库目录和端口。不要更新代码、切换账号或下单。
 ```
 
-## 更新已有安装
+## 更新已有安装（仅适用于 Git 安装，内测 ZIP 请跳过）
 
 ```text
 帮我把 CoffeeBuddy Lab 更新到 GitHub 的 main。先核对 origin、当前分支、工作区和任务状态。

@@ -54,22 +54,40 @@ button{font-family:inherit;cursor:pointer}
 .machine-chevron{width:12px;height:8px;fill:none;stroke:currentColor;stroke-width:1.4;transition:transform .2s}
 .machine-trigger[aria-expanded="true"] .machine-chevron{transform:rotate(180deg)}
 .machine-menu{
-  position:absolute;top:calc(100% + 10px);right:0;z-index:60;width:240px;
+  position:absolute;top:calc(100% + 10px);right:0;z-index:60;width:min(312px,calc(100vw - 28px));max-height:calc(100dvh - 90px);overflow:auto;
   padding:10px;border:1px solid var(--hairline);border-radius:12px;background:#fff;
   box-shadow:0 16px 36px -18px rgba(30,20,10,.35);
 }
 .machine-menu[hidden]{display:none}
-.machine-menu-label{font-size:9px;letter-spacing:.18em;color:var(--muted);padding:4px 7px 9px}
+.machine-menu button{font-size:12px;border:0;background:transparent;color:inherit}
+.machine-menu button:disabled{opacity:.45;cursor:not-allowed}
+.machine-menu button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.connection-tabs{display:flex;background:var(--cream);padding:3px;border-radius:9px;gap:4px}
+.connection-tabs button{flex:1;padding:9px 5px;border-radius:7px;color:var(--ink-soft)}
+.connection-tabs button[aria-pressed=true]{background:white;box-shadow:0 1px 4px #42281214;font-weight:600}
+.connection-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:14px 7px 6px;font-size:13px}
+.connection-row:not(:has(strong,button:not([hidden]))){display:none}
+.connection-row button{color:var(--accent)}
+.connection-row button:hover{text-decoration:underline}
+#connection-note{font-size:12px;color:#71675d;line-height:1.5;margin:7px;text-align:left}
+#connection-note:empty{display:none}
+#machine-logout{color:#71675d;margin-left:auto}
+.machine-menu .connection-primary{background:var(--ink);color:white;border-radius:8px;padding:11px 15px;font-weight:600}
+#machine-login{width:100%;margin-top:5px}
+#machine-pair:not([hidden]){display:flex;gap:8px;margin-top:9px}
+#machine-code{min-width:0;flex:1;padding:9px;border:1px solid var(--hairline);border-radius:8px;font:13px var(--mono);letter-spacing:.15em}
+#machine-name,.machine-option span:nth-child(2){overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:150px}
+.machine-option .option-state{flex-shrink:0}
 .machine-option{
   display:flex;align-items:center;gap:9px;width:100%;padding:10px 8px;
   border:none;border-radius:8px;background:transparent;text-align:left;color:var(--ink);
 }
-.machine-option:hover{background:var(--cream)}
+.machine-menu .machine-option:hover{background:var(--cream)}
 .machine-option .option-dot{width:7px;height:7px;border-radius:50%;background:#c0c0c0;flex:none}
 .machine-option .option-dot.online{background:#3fbf6b}
 .machine-option .option-state{margin-left:auto;font-size:10px;color:var(--muted)}
-.machine-option[aria-checked="true"]{background:var(--cream)}
-.machine-option[aria-checked="true"] .option-state{color:var(--ink)}
+.machine-option[aria-pressed="true"]{background:var(--cream)}
+.machine-option[aria-pressed="true"] .option-state{color:var(--ink)}
 
 /* ---------- 视图切换 ---------- */
 main{padding-top:70px}

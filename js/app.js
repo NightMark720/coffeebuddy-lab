@@ -12,62 +12,8 @@ let currentDrink = DRINKS[0];
 let currentIndex = 0;
 
 /* ============ 机器切换 ============ */
-const MACHINE_KEY = "coffeelab_machine_v1";
-try {
-  const saved = localStorage.getItem(MACHINE_KEY);
-  if (MACHINES.some((m) => m.id === saved)) MACHINE = MACHINES.find((m) => m.id === saved);
-} catch { /* 隐私模式下使用默认机器 */ }
-
-function closeMachineMenu(returnFocus = false) {
-  $("#machine-menu").hidden = true;
-  $("#machine-trigger").setAttribute("aria-expanded", "false");
-  if (returnFocus) $("#machine-trigger").focus();
-}
-
-function renderMachineMenu() {
-  $("#machine-name").textContent = MACHINE.name;
-  $("#machine-status").textContent = MACHINE.id === "auto" ? "冲煮前核对设备" : `${MACHINE.online ? "在线" : "离线"} · 锅炉 ${MACHINE.boiler.current}°C`;
-  $("#machine-dot").classList.toggle("off", !MACHINE.online);
-  $("#machine-options").innerHTML = MACHINES.map((m) => `
-    <button class="machine-option" type="button" role="menuitemradio" aria-checked="${m.id === MACHINE.id}" data-id="${m.id}">
-      <span class="option-dot ${m.online ? "online" : ""}"></span>
-      <span data-i18n-ignore>${escapeHTML(m.name)}</span>
-      <span class="option-state">${m.id === MACHINE.id ? "当前" : (m.online ? "在线" : "离线")}</span>
-    </button>`).join("");
-  $$(".machine-option").forEach((btn) => btn.addEventListener("click", () => {
-    if (realJob || confirmResolve) return;
-    const next = MACHINES.find((m) => m.id === btn.dataset.id);
-    if (!next) return;
-    MACHINE = next;
-    try { localStorage.setItem(MACHINE_KEY, MACHINE.id); } catch {}
-    renderMachineMenu();
-    closeMachineMenu(true);
-  }));
-}
-
-$("#machine-trigger").addEventListener("click", () => {
-  const menu = $("#machine-menu");
-  if (menu.hidden) {
-    menu.hidden = false;
-    $("#machine-trigger").setAttribute("aria-expanded", "true");
-    $(".machine-option[aria-checked='true']")?.focus();
-  } else {
-    closeMachineMenu();
-  }
-});
-document.addEventListener("click", (e) => {
-  if (!e.target.closest("#machine-control")) closeMachineMenu();
-});
-document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && !$("#machine-menu").hidden) closeMachineMenu(true);
-});
-$("#machine-menu").addEventListener("keydown", (e) => {
-  if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
-  e.preventDefault();
-  const items = $$(".machine-option"), at = items.indexOf(document.activeElement);
-  const next = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 : (at + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
-  items[next]?.focus();
-});
+let connectionVersion;
+let warmDrinksConnection;
 
 /* ============ 视图切换 ============ */
 $$(".nav-btn").forEach((btn) => {
@@ -76,6 +22,7 @@ $$(".nav-btn").forEach((btn) => {
     btn.classList.add("active");
     $$(".view").forEach((v) => v.classList.remove("active"));
     $(`#view-${btn.dataset.view}`).classList.add("active");
+    if (btn.dataset.view === "drinks") warmDrinksConnection?.();
     if (btn.dataset.view === "lab") renderLab();
     if (btn.dataset.view === "beans") renderBeans();
   });
@@ -389,7 +336,7 @@ function renderRecipeBean(bean) {
 }
 
 function openSpread() {
-  if (!realJob) void brewRequest("warmup", {}).catch(() => {});
+  warmDrinksConnection();
   closeMiniBeanVault();
   $("#stage").classList.add("is-spread");
   $("#drink-bean-trigger").tabIndex = -1;
@@ -450,7 +397,10 @@ function closeSpread(instant = false) {
 }
 
 $("#card-front").addEventListener("click", openSpread);
-$("#btn-close-spread").addEventListener("click", () => closeSpread());
+$("#btn-close-spread").addEventListener("click", () => {
+  closeSpread();
+  warmDrinksConnection();
+});
 $("#btn-tune").addEventListener("click", () => {
   loadIntoLab(currentDrink);
   closeSpread();
@@ -630,7 +580,10 @@ let toastTimer = null;
 
 const brewErrors = {
   no_device: "CoffeeBuddy 账号未绑定咖啡机",
-  select_device: "已绑定多台机器，请在本机设置 COFFEEBUDDY_DEVICE_ID 后重启 Lab",
+  select_device: "请从右上角选择咖啡机",
+  changed: "连接已变更，请刷新页面后重试",
+  login: "请从右上角登录 CoffeeBuddy",
+  codex_missing: "未找到 Codex CLI，请使用直接连接",
   busy: "机器忙 —— 已有进行中的冲煮任务", expired: "方案已过期，请重新确认",
   recipe: "配方不可用，请检查参数", rejected: "配方不可用，请检查参数", not_ready: "设备未就绪",
   rate_limited: "请求过于频繁，请稍后再试",
@@ -670,7 +623,7 @@ function askRealConfirm(drink) {
     I18N.text($("#confirm-text"), message);
   };
   brewRequest("prepare", {
-    deviceId: MACHINE.id, drinkKey: drink.key, name: drink.name, cn: drink.cn,
+    version: connectionVersion, deviceId: MACHINE.id, drinkKey: drink.key, name: drink.name, cn: drink.cn,
     recipeKey: drink.key.startsWith("custom-") ? null : RECIPE_KEY_MAP[drink.key] || drink.key,
     recipe: drink.key.startsWith("custom-") ? customRecipeFromParams(drink.params) : null,
   }).then(data => {
@@ -881,7 +834,8 @@ async function pollReal(job) {
     }
     if (realJob !== job || updateRealOverlay(job, status, failures > 0)) return;
     // 本地文件读数与云端查账独立，前一次响应返回后再安排下一次请求。
-    const interval = document.hidden ? 1500 : 400;
+    const awaitingWork = status.state === "submitted" && Date.now() / 1000 - job.confirmed < 8;
+    const interval = document.hidden ? 1500 : awaitingWork ? 150 : 400;
     await new Promise(resolve => setTimeout(resolve, failures ? Math.min(5000, failures * 1000) : interval));
   }
 }
@@ -931,6 +885,7 @@ function showDone(drink, elapsed, { record = true } = {}) {
 $("#btn-done-close").addEventListener("click", () => {
   $("#done-overlay").classList.remove("open");
   $("#done-overlay").setAttribute("aria-hidden", "true");
+  warmDrinksConnection();
 });
 $("#btn-copy-recipe").addEventListener("click", async (e) => {
   await navigator.clipboard.writeText(JSON.stringify(JSON.parse(recipeJSON(currentDrink)), null, 2));
@@ -1884,7 +1839,6 @@ async function initializeLab() {
     }
   }
   applySavedBeanSelections();
-  renderMachineMenu();
   const qp = new URLSearchParams(location.search);
   if (qp.get("i") !== null && DRINKS[+qp.get("i")]) currentIndex = +qp.get("i");
   currentDrink = DRINKS[currentIndex];
@@ -1897,6 +1851,8 @@ async function initializeLab() {
   applyFrontLayers();
   const view = qp.get("view") || $(".nav-btn.active").dataset.view;
   $$(".nav-btn").find((button) => button.dataset.view === view)?.click();
+  warmDrinksConnection = initMachinePanel();
+  document.addEventListener("visibilitychange", warmDrinksConnection);
   $("#lab-main").inert = false;
   if (qp.get("open") === "1") setTimeout(openSpread, 400);
   if (qp.get("done") === "1") setTimeout(() => showDone(currentDrink, currentDrink.params.time, { record: false }), 400);

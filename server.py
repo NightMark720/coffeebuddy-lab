@@ -10,7 +10,7 @@
 import argparse, json, os, re, sqlite3, time, uuid
 from contextlib import closing, contextmanager
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, parse_qs
 
 from library import access_library
 
@@ -114,13 +114,40 @@ class Handler(SimpleHTTPRequestHandler):
         except (OSError, sqlite3.Error):
             return self._json(500, {"ok": False, "error": "Personal library is unavailable"})
 
+    def _loopback(self):
+        host = self.headers.get("Host", "")
+        port = self.server.server_port
+        return (self.client_address[0] in {"127.0.0.1", "::1"}
+                and host in {f"localhost:{port}", f"127.0.0.1:{port}", f"[::1]:{port}"})
+
+    def _redirect_uri(self):
+        return "http://" + self.headers["Host"] + "/oauth/callback"
+
+    def _callback(self):
+        from coffee_mcp import CoffeeError
+        from live_brew import live
+        if not self._loopback():
+            return self._json(403, {"ok": False})
+        result = "failed"
+        try:
+            query = parse_qs(urlsplit(self.path).query, max_num_fields=12)
+            if all(len(values) == 1 for values in query.values()):
+                live.configure("callback", {k: v[0] for k, v in query.items()}, self._redirect_uri())
+                result = "connected"
+        except (CoffeeError, KeyError, ValueError, OSError, TypeError, sqlite3.Error):
+            pass
+        # Drop the authorization code before serving any page or third-party font.
+        self.send_response(303)
+        self.send_header("Location", "/?connection=" + result)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.end_headers()
+
     def _live_brew(self):
         from coffee_mcp import CoffeeError
         from live_brew import live
         host = self.headers.get("Host", "")
-        port = self.server.server_port
-        if (self.client_address[0] not in {"127.0.0.1", "::1"}
-                or host not in {f"localhost:{port}", f"127.0.0.1:{port}", f"[::1]:{port}"}
+        if (not self._loopback()
                 or self.headers.get("Origin") != "http://" + host
                 or self.headers.get_content_type() != "application/json"):
             return self._json(403, {"ok": False, "error": "origin"})
@@ -131,7 +158,10 @@ class Handler(SimpleHTTPRequestHandler):
             body = json.loads(self.rfile.read(length))
             if not isinstance(body, dict):
                 raise ValueError()
-            if self.path == "/api/brew/warmup":
+            if self.path.startswith("/api/connection/"):
+                action = self.path.rsplit("/", 1)[1]
+                result = live.configure(action, body, self._redirect_uri())
+            elif self.path == "/api/brew/warmup":
                 live.warmup()
                 result = {}
             elif self.path == "/api/brew/prepare":
@@ -150,6 +180,9 @@ class Handler(SimpleHTTPRequestHandler):
         return self._json(200, {"ok": True, **result})
 
     def do_POST(self):
+        if self.path in {"/api/connection/" + action for action in
+                         ("status", "switch", "devices", "login", "logout", "pair")}:
+            return self._live_brew()
         if self.path in {"/api/brew/warmup", "/api/brew/prepare", "/api/brew/confirm", "/api/brew/cancel"}:
             return self._live_brew()
         if self.path == "/api/library":
@@ -203,6 +236,8 @@ class Handler(SimpleHTTPRequestHandler):
         self._json(404, {"ok": False, "error": "not found"})
 
     def do_GET(self):
+        if urlsplit(self.path).path == "/oauth/callback":
+            return self._callback()
         if self.path == "/api/library":
             return self._personal_library()
         if self.path == "/api/queue":
@@ -220,5 +255,22 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=7100)
+    parser.add_argument("--open", action="store_true", help="Open the local Lab in your default browser")
     args = parser.parse_args()
-    ThreadingHTTPServer((args.host, args.port), Handler).serve_forever()
+    if args.open and args.host != "127.0.0.1":
+        parser.error("--open requires the default local address 127.0.0.1")
+    try:
+        httpd = ThreadingHTTPServer((args.host, args.port), Handler)
+    except OSError as exc:
+        parser.error(f"Cannot listen on {args.host}:{args.port} ({exc}). Check the port or use --port 7101.")
+    with httpd:
+        url = f"http://{args.host}:{httpd.server_port}/"
+        print(f"CoffeeBuddy Lab   {url}   (Ctrl+C to stop)", flush=True)
+        if args.open:
+            import threading
+            import webbrowser
+            threading.Thread(target=webbrowser.open, args=(url,), daemon=True).start()
+        try:
+            httpd.serve_forever()
+        except KeyboardInterrupt:
+            pass

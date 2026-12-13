@@ -1,5 +1,6 @@
-"""Use the local Codex OAuth session. No prompts, model turns or shell execution."""
+"""Shared CoffeeBuddy tool contract and the existing Codex CLI transport."""
 import json
+import shutil
 import subprocess
 import threading
 
@@ -11,10 +12,54 @@ class CoffeeError(Exception):
         super().__init__(code)
 
 
-class CoffeeMCP:
+class ToolClient:
+    def check_tools(self, tools):
+        schema = tools.get("start_brew", {}).get("inputSchema", {})
+        if set(schema.get("required", [])) != {"proposal_id", "idempotency_key"}:
+            raise CoffeeError("connection")
+
+    def call(self, name, **arguments):
+        if name not in {"list_devices", "get_device_context", "prepare_brew",
+                         "start_brew", "get_command_result", "bind_device"}:
+            raise ValueError("Unsupported operation")
+        if name == "start_brew" and set(arguments) != {"proposal_id", "idempotency_key"}:
+            raise ValueError("Invalid start arguments")
+        if name == "bind_device" and set(arguments) != {"pair_code", "idempotency_key", "lookup_only"}:
+            raise ValueError("Invalid pairing arguments")
+        result = self.invoke(name, arguments)
+        reply = result.get("structuredContent") or result.get("structured_content") or {}
+        if not isinstance(reply, dict) or "ok" not in reply:
+            for item in result.get("content", []):
+                try:
+                    reply = json.loads(item.get("text", ""))
+                except ValueError:
+                    continue
+                if isinstance(reply, dict) and "ok" in reply:
+                    break
+        if not isinstance(reply, dict):
+            raise CoffeeError()
+        if reply.get("ok") is True and isinstance(reply.get("data"), dict):
+            return reply["data"]
+        error = reply.get("error") if isinstance(reply.get("error"), dict) else reply
+        details = error.get("details") or {}
+        retry = details.get("retry_after_sec") if isinstance(details, dict) else None
+        if retry or error.get("code") == "rate_limited":
+            raise CoffeeError("rate_limited", max(1, float(retry or 10)))
+        raise CoffeeError("rejected" if error.get("code") in {
+            "invalid_params", "proposal_expired", "invalid_proposal", "device_not_ready"
+        } else "connection")
+
+
+class CoffeeMCP(ToolClient):
+    transport = "codex"
+
     def __init__(self):
+        # Use the same launcher detected by the connection panel (e.g. codex.cmd on Windows).
+        executable = shutil.which("codex")
+        if not executable:
+            raise CoffeeError("codex_missing")
         self.process = subprocess.Popen(
-            ["codex", "app-server", "--stdio"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            [executable, "app-server", "--stdio"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL, text=True, encoding="utf-8")
         self.next_id = 0
         try:
@@ -29,9 +74,7 @@ class CoffeeMCP:
             })
             tools = next((item["tools"] for item in inventory["data"]
                           if item["name"] == "coffeebuddy"), {})
-            schema = tools.get("start_brew", {}).get("inputSchema", {})
-            if set(schema.get("required", [])) != {"proposal_id", "idempotency_key"}:
-                raise CoffeeError("connection")
+            self.check_tools(tools)
         except Exception:
             self.close()
             raise
@@ -62,33 +105,7 @@ class CoffeeMCP:
         finally:
             deadline.cancel()
 
-    def call(self, name, **arguments):
-        if name not in {"list_devices", "get_device_context", "prepare_brew",
-                         "start_brew", "get_command_result"}:
-            raise ValueError("Unsupported operation")
-        if name == "start_brew" and set(arguments) != {"proposal_id", "idempotency_key"}:
-            raise ValueError("Invalid start arguments")
-        result = self.rpc("mcpServer/tool/call", {
+    def invoke(self, name, arguments):
+        return self.rpc("mcpServer/tool/call", {
             "threadId": self.thread, "server": "coffeebuddy", "tool": name, "arguments": arguments,
         })
-        reply = result.get("structuredContent") or result.get("structured_content") or {}
-        if not isinstance(reply, dict) or "ok" not in reply:
-            for item in result.get("content", []):
-                try:
-                    reply = json.loads(item.get("text", ""))
-                except ValueError:
-                    continue
-                if isinstance(reply, dict) and "ok" in reply:
-                    break
-        if not isinstance(reply, dict):
-            raise CoffeeError()
-        if reply.get("ok") is True and isinstance(reply.get("data"), dict):
-            return reply["data"]
-        error = reply.get("error") if isinstance(reply.get("error"), dict) else reply
-        details = error.get("details") or {}
-        retry = details.get("retry_after_sec") if isinstance(details, dict) else None
-        if retry or error.get("code") == "rate_limited":
-            raise CoffeeError("rate_limited", max(1, float(retry or 10)))
-        raise CoffeeError("rejected" if error.get("code") in {
-            "invalid_params", "proposal_expired", "invalid_proposal", "device_not_ready"
-        } else "connection")

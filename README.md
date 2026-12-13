@@ -1,8 +1,8 @@
-# CoffeeBuddy Lab
+# CoffeeBuddy Lab v0.3.0-beta.1
 
 把一杯咖啡做成一张可以收藏的冲泡卡。选豆、贴上风味、调好配方，先在浏览器里模拟一遍，再把这一杯交给 Citaly 咖啡机。
 
-[正式版 v0.2.0](https://github.com/NightMark720/coffeebuddy-lab/releases/tag/v0.2.0) · [让 Agent 帮我安装](docs/install-prompt.md) · [手动安装与排错](docs/friend-setup.md) · [真机测试记录](docs/brew-follow-ups.md)
+[下载 v0.3.0-beta.1 内测包](https://github.com/NightMark720/coffeebuddy-lab/releases/download/v0.3.0-beta.1/CoffeeBuddy-Lab-v0.3.0-beta.1.zip) · [内测清单与反馈](TESTING.md) · [让 Agent 帮我安装](docs/install-prompt.md) · [手动安装与排错](docs/friend-setup.md) · [正式版 v0.2.0](https://github.com/NightMark720/coffeebuddy-lab/releases/tag/v0.2.0)
 
 <p>
   <img src="assets/cover_espresso.jpg" width="29%" alt="Espresso 卡面">
@@ -12,7 +12,20 @@
 
 ## 先试一杯
 
-当前说明对应 `main` 分支。使用 Git 和 Python 3 即可运行。前端无需构建，体验卡面、豆仓和模拟演示无需咖啡机或 MCP 授权。
+这是本机浏览器内测版。先完整解压到可写的新文件夹，建议使用 Python 3.11 或更新版本。直接使用收到的文件，无需 Git、Node.js 或 Codex CLI。体验卡面、豆仓和模拟演示无需咖啡机或授权。
+
+| 系统 | 启动方式 | 在解压目录中手动启动 |
+| --- | --- | --- |
+| Windows | 双击 `Start-Windows.cmd` | `py -3 server.py --open` |
+| macOS | 双击 `Start-macOS.command` | `python3 server.py --open` |
+| Linux | 在终端运行 | `python3 server.py --open` |
+
+保持终端开启。如果浏览器没有自动打开，请访问 <http://127.0.0.1:7100/>。确认标签页显示 **v0.3.0-beta.1**，打开饮品卡，选择「模拟演示」。确保没有未完成的任务后按 Ctrl+C 停止。已有旧版用户请先看[升级与备份](docs/friend-setup.md#升级与备份)。
+
+<details>
+<summary>开发者从 Git 获取源码</summary>
+
+以下命令获取 main 分支，内容可能与本次内测包不同。
 
 ```bash
 git clone https://github.com/NightMark720/coffeebuddy-lab.git
@@ -20,7 +33,7 @@ cd coffeebuddy-lab
 python3 server.py
 ```
 
-打开 <http://127.0.0.1:7100>，点击一张饮品卡，选择「模拟演示」，就能看到阶段、温度和萃取曲线。Windows 可用 `py -3 server.py`。已有旧版请看[升级步骤](docs/friend-setup.md#升级与备份)。
+</details>
 
 ## 做一张自己的冲泡卡
 
@@ -35,9 +48,11 @@ python3 server.py
 
 ## 连接真机
 
-先按[真机配置指南](docs/friend-setup.md#连接真机)完成 Codex CLI、CoffeeBuddy MCP 授权和设备绑定。安装工作可以交给其他 Agent，当前面板通过本机的 `codex app-server` 调用 MCP。
+**v0.3.0-beta.1**　右上角的咖啡机菜单新增「直接连接」。可用浏览器授权 CoffeeBuddy，无需安装 Codex CLI。原有 Codex 通道仍可使用，两种连接分别授权，失败时不会自动换账号。独立连接已完成 Espresso 和 Latte 真机测试，欢迎在不同系统和 Agent 下复测。
 
-1. 展开饮品卡。Lab 会提前建立连接，空闲 90 秒后释放。此时不会启动机器。
+先按[真机配置指南](docs/friend-setup.md#连接真机)选择通道并核对设备。任何能操作本机的 Agent 都可以协助安装。
+
+1. 进入「饮品」首页，Lab 会在后台预连接，空闲 90 秒后释放。展开饮品卡时若连接已过期，Lab 会重新连接。这两步都不会启动机器。
 2. 点击「真机冲煮」，核对设备名和方案摘要。方案最多保留 90 秒，过期后需重新获取。
 3. 在出液口下放好杯子，点击 **「杯子已放好，确认冲泡」** 即授权启动这一杯。无需再回聊天发送「开始」。
 4. 面板按机器回报更新阶段。选择「后台运行」会收起面板，点「查看冲煮进度」可返回。请保持本地服务运行。
@@ -46,10 +61,8 @@ python3 server.py
 
 ### 面板响应与奶泡同步
 
-- Espresso 第 2、3 轮的方案预览等待分别为 6.779 秒和 2.377 秒。点击确认至首次收到研磨回报分别为 3.869 秒和 3.598 秒。
-- Latte 第 2 轮，14 次蒸汽采样全部对应到蒸汽或奶泡阶段。现场开始出奶泡时，面板已显示「打奶泡中」。
-
-以上是同一台机器的实测样本，受网络、初温和采样时机影响。详见[五轮测试与计时口径](docs/brew-follow-ups.md)。
+- Espresso 首次查询提前到受理后约 2 秒，等待中会按需补读设备状态。只有明确的研磨回报才显示「研磨中」。
+- Latte 分开显示蒸汽和打奶泡阶段。实际动作和提示的时间差请记在[内测反馈](TESTING.md)里。
 
 ## 本机个人库
 
@@ -69,7 +82,7 @@ python3 server.py
 
 ## 开发与验证
 
-`server.py` 提供本机页面和 API，`library.py` 管理个人库。`coffee_mcp.py` 负责连接，`live_brew.py` 处理预览、单次确认和进度同步，`brew_job.py` 管理任务状态与计时。协议及旧客户端兼容方式见[执行器说明](docs/executor-prompt.md)。
+`server.py` 提供本机页面和 API，`library.py` 管理个人库。`connection.py` 管理通道与配对，`coffee_mcp.py` 和 `direct_mcp.py` 分别接入 Codex 与直连 MCP，`live_brew.py` 处理预览、单次确认和进度同步，`brew_job.py` 管理任务状态与计时。协议及旧客户端兼容方式见[执行器说明](docs/executor-prompt.md)。
 
 在仓库根目录运行以下测试。测试使用本地临时目录和模拟设备，不会启动咖啡机。
 

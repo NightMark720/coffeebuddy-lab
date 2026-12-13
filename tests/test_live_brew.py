@@ -57,7 +57,7 @@ class ConfirmTests(unittest.TestCase):
         self.flow = live_brew.LiveBrew()
         for mock in (patch.multiple(server, BRIDGE=tmp.name, QUEUE=tmp.name+"/queue", STATUS=tmp.name+"/status"),
                      patch.object(live_brew, "live", self.flow),
-                     patch.object(live_brew, "CoffeeMCP", return_value=self.fake),
+                     patch.object(self.flow, "client", return_value=self.fake),
                      patch.dict("os.environ", {"COFFEEBUDDY_LAB_DATA_DIR": tmp.name, "COFFEEBUDDY_DEVICE_ID": ""})):
             mock.start()
             self.addCleanup(mock.stop)
@@ -122,7 +122,7 @@ class ConfirmTests(unittest.TestCase):
             release.wait(2)
             return self.fake
 
-        with patch.object(live_brew, "CoffeeMCP", side_effect=connect) as create, \
+        with patch.object(self.flow, "client", side_effect=connect) as create, \
                 patch.object(self.fake, "call", wraps=self.fake.call) as invoke, \
                 ThreadPoolExecutor(3) as pool:
             first = pool.submit(self.post, "warmup", {})
@@ -147,20 +147,110 @@ class ConfirmTests(unittest.TestCase):
         self.flow.expire_connection(self.fake)
         self.assertTrue(self.fake.closed)
         self.assertIsNone(self.flow.standby)
-        with patch.object(live_brew, "CoffeeMCP", return_value=FakeCoffee()) as cold:
+        with patch.object(self.flow, "client", return_value=FakeCoffee()) as cold:
             self.prepare()
             cold.assert_called_once()
 
     def test_broken_standby_retries_only_device_read(self):
         broken = FakeCoffee()
-        with patch.object(live_brew, "CoffeeMCP", side_effect=[broken, self.fake]), \
+        with patch.object(self.flow, "client", side_effect=[broken, self.fake]), \
                 patch.object(broken, "call", side_effect=CoffeeError()) as attempted:
             self.post("warmup", {})
             self.prepare()
             attempted.assert_called_once_with("list_devices")
             self.assertTrue(broken.closed)
 
+    def replay_start(self, first, snapshot=None, latency=0.36):
+        jid = "start"
+        server.write_queue([{"id": jid, "phase": "claimed"}])
+        clock = 0.743
+        server.write_status({jid: {"state": "submitted", "timeline": {
+            "requested": 0, "confirmed": 0, "submitted": clock}}})
+        calls = []
+        replies = iter([first, {"progress": {"state": "running", "action": "grind_beans"}},
+                        {"status": "completed", "device_ack_status": "completed"}])
+
+        def advance(seconds):
+            nonlocal clock
+            clock += seconds
+
+        def read(tool, **kwargs):
+            calls.append((tool, round(clock - 0.743, 3)))
+            self.assertEqual(kwargs["device_id"], "test")
+            if tool == "get_device_context":
+                self.assertIsNotNone(snapshot)
+                self.assertNotIn("firstWork", server.read_status()[jid]["timeline"])
+                reply = snapshot
+            else:
+                self.assertEqual(tool, "get_command_result")
+                self.assertEqual(kwargs["msg_id"], "cmd")
+                reply = next(replies)
+            advance(latency if len(calls) == 1 else 0.36)
+            if isinstance(reply, Exception):
+                raise reply
+            return reply
+
+        with patch.object(live_brew, "time") as timer, patch.object(brew_job, "time", timer), \
+                patch.object(self.fake, "call", read):
+            timer.time.side_effect = timer.monotonic.side_effect = lambda: clock
+            timer.sleep.side_effect = advance
+            live_brew.follow(jid, self.fake, "test", "key", "cmd")
+        self.assertEqual(server.read_status()[jid]["state"], "done")
+        return calls, server.read_status()[jid]["timeline"], brew_job.timings(jid)
+
+    def test_first_query_reports_grinding_without_extra_read(self):
+        calls, timeline, ms = self.replay_start({"progress": {"state": "grinding"}})
+        self.assertEqual(calls[0], ("get_command_result", 2))
+        self.assertEqual(ms["firstPollWait"], 2000)
+        self.assertEqual(ms["firstPollRequest"], 360)
+        self.assertEqual(ms["confirmToGrind"], 3103)
+        self.assertEqual(timeline["firstPollResult"], "grind_beans")
+        self.assertEqual(timeline["actionSources"]["grind_beans"], "command")
+
+    def test_first_query_waiting_then_matching_device_grind(self):
+        task = {"msg_id": "cmd", "progress": {"state": "running", "action": "grind_beans"}}
+        snapshot = {"freshness": "fresh", "device_id": "test", "state": {
+            "online": True, "state": "brewing", "current_task": task}}
+        calls, timeline, ms = self.replay_start(
+            {"progress": {"state": "waiting", "action": "grind_beans"}}, snapshot)
+        self.assertEqual(calls[:3], [("get_command_result", 2), ("get_device_context", 3),
+                                     ("get_command_result", 4)])
+        self.assertEqual(ms["confirmToGrind"], 4103)
+        self.assertEqual(timeline["firstPollResult"], "waiting")
+        self.assertEqual(timeline["actionSources"]["grind_beans"], "device")
+
+    def test_early_snapshot_requires_current_active_grind(self):
+        task = {"msg_id": "cmd", "progress": {"state": "running", "action": "grind_beans"}}
+        state = {"online": True, "state": "brewing", "current_task": task}
+        snapshot = {"freshness": "fresh", "device_id": "test", "state": state}
+        for override in ({"freshness": "stale"}, {"device_id": "wrong"},
+                         {"state": {**state, "error_code": 1}}, {"state": {**state, "online": False}},
+                         {"state": {"online": True, "state": "idle"}},
+                         {"state": {**state, "current_task": {**task, "msg_id": "other"}}},
+                         {"state": {**state, "current_task": {"progress": task["progress"]}}},
+                         {"state": {**state, "current_task": {"msg_id": "cmd", "progress": {
+                             "state": "preheating", "action": "grind_beans"}}}}):
+            with self.subTest(override=override):
+                calls, timeline, ms = self.replay_start({}, {**snapshot, **override})
+                self.assertEqual(calls[2], ("get_command_result", 4))
+                self.assertEqual(ms["confirmToGrind"], 5103)
+                self.assertEqual(timeline["actionSources"]["grind_beans"], "command")
+
+    def test_early_read_respects_backoff_and_skips_slow_or_failed_first_poll(self):
+        calls, _, _ = self.replay_start({}, CoffeeError("rate_limited", 5))
+        self.assertEqual(calls[2], ("get_command_result", 8.36))
+        calls, _, _ = self.replay_start({}, latency=1.2)
+        self.assertEqual(calls[1], ("get_command_result", 4))
+        calls, _, _ = self.replay_start(CoffeeError("rate_limited", 5))
+        self.assertGreaterEqual(calls[1][1], 7.36)
+
     def test_replay_espresso_finish(self):
+        self.replay_espresso_finish(first_waiting=False)
+
+    def test_early_wait_does_not_delay_espresso_completion(self):
+        self.replay_espresso_finish(first_waiting=True)
+
+    def replay_espresso_finish(self, first_waiting):
         jid = "fixture"
         server.write_queue([{"id": jid, "phase": "claimed"}])
         server.write_status({jid: {"state": "submitted", "timeline": {"submitted": 0.95}}})
@@ -180,16 +270,23 @@ class ConfirmTests(unittest.TestCase):
             calls.append(clock)
             observations.append(server.read_status()[jid]["state"])
             advance(0.36)
+            if first_waiting and len(calls) == 1:
+                return {"progress": {"action": "grind_beans", "state": "waiting"}}
             if clock >= 63.327:
                 return {"status": "completed", "device_ack_status": "completed"}
             return {"progress": {"action": "grind_beans" if clock < 18 else "brew_espresso",
                                  "state": "running"}}
 
-        with patch.object(live_brew, "time") as timer, patch.object(self.fake, "call", sample):
-            timer.monotonic.side_effect = lambda: clock
+        with patch.object(live_brew, "time") as timer, patch.object(brew_job, "time", timer), \
+                patch.object(self.fake, "call", sample):
+            timer.time.side_effect = timer.monotonic.side_effect = lambda: clock
             timer.sleep.side_effect = advance
             live_brew.follow(jid, self.fake, "test", "key", "cmd")
         self.assertEqual(observations[-2:], ["cleaning", "awaiting_completion"])
+        self.assertLess(clock, 64)
+        for before, after in zip(calls, calls[1:]):
+            if after - before < 10:
+                self.assertTrue(1.999 <= after - before <= 3.001)
         self.assertNotIn("done", observations)
         self.assertAlmostEqual(calls[-1] - calls[-2], 10.36)
         self.assertEqual(server.read_status()[jid]["state"], "done")

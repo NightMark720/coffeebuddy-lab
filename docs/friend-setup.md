@@ -4,7 +4,7 @@
 
 ## 启动本机面板
 
-准备 Git 和 Python 3。若已下载 ZIP，解压后在含有 `server.py` 的目录执行最后一行。
+内测 ZIP 直接按 [README](../README.md) 解压启动，建议 Python 3.11 或更新版本。下方 Git 命令只适用于希望跟随 main 分支的开发者。
 
 ```bash
 git clone https://github.com/NightMark720/coffeebuddy-lab.git
@@ -20,7 +20,21 @@ python3 server.py
 
 ## 连接真机
 
-### 1. 检查运行环境
+### 1. 选择连接方式
+
+v0.3.0-beta.1 提供两条路径。首次运行没有 Codex 时默认使用直接连接。检测到 Codex CLI 时默认保留原通道。手动切换后本机会记住选择，切换不会复制授权或撤销另一个通道的登录。
+
+**直接连接（OAuth）**
+
+1. 打开右上角咖啡机菜单，选择「直接连接」→「登录 CoffeeBuddy」。浏览器会转到 CoffeeBuddy 官方授权页，请本人完成授权。授权请求 5 分钟内有效，保持本机服务和访问地址不变。
+2. 返回 Lab 后查看设备列表。服务只在本机处理授权码，凭据不会交给 Agent 或保存在配方库中。
+3. 需要换账号时，确保没有未完成的冲煮或待确认方案。在「直接连接」下退出登录，再登录目标账号。退出不会解除咖啡机与账号的绑定。
+
+默认使用 Python 标准库和系统 HTTPS 证书。若 Python 缺少 CA 证书，使用同一解释器运行 `python3 -m pip install certifi`。不要关闭证书校验。
+
+希望跨重启保持登录的 macOS / Windows 用户，可在运行 Lab 的 Python 环境安装 `python3 -m pip install keyring`，重启并重新登录。Windows 上使用 `py -3 -m pip`。系统凭据存储可用且授权服务返回刷新令牌时，Lab 只在系统钥匙串或 Windows 凭据管理器保存续期凭据。显示「仅本次运行有效」时，停止服务后需重新登录。
+
+**Codex CLI（沿用已有授权）**
 
 Lab 在启动服务的同一个系统用户和环境下调用 Codex CLI。请在启动 Lab 的终端检查以下命令。缺少 CLI 时，先按 [Codex CLI 安装指南](https://developers.openai.com/codex/cli/)安装并登录。
 
@@ -32,7 +46,7 @@ codex mcp get coffeebuddy
 
 真机面板依赖支持 `mcpServer/tool/call` 的 `codex app-server --stdio`。其他 Agent 可以帮助安装，但仅在其他客户端添加 MCP 无法为此进程授权。聊天使用的 [CoffeeBuddy Skill](https://cmap.citaly.com/skills/coffeebuddy/SKILL.md) 可选。
 
-### 2. 配置 CoffeeBuddy MCP
+**配置 Codex 中的 CoffeeBuddy MCP**
 
 仅当 `coffeebuddy` 尚未添加时运行下面的命令。如果同名服务地址不同，先核对配置。
 
@@ -42,38 +56,31 @@ codex mcp add coffeebuddy --url https://cmap.citaly.com/mcp
 
 如果还未授权，执行 `codex mcp login coffeebuddy`，在浏览器中登录绑定咖啡机的账号。不要将授权令牌、配对码或完整配置贴到公开仓库。
 
-### 3. 核对绑定和目标设备
+### 2. 核对设备
 
-请已连接的 Agent 只读调用 `list_devices`。若刚添加 MCP，可能需要重新打开 Agent 会话。
+在右上角点「刷新设备」。直接连接登录返回时会自动读取一次。请检查当前账号和机器名。
 
 | 绑定情况 | 操作 |
 | --- | --- |
-| 未绑定 | 用目标账号完成 CoffeeBuddy 配对，再次查看设备列表。换账号前先核对原绑定关系。 |
-| 仅一台 | 保持默认设置。获取方案时自动匹配该设备。 |
-| 多台 | 明确选择目标，由启动 Lab 的进程设置 `COFFEEBUDDY_DEVICE_ID`。即使只有一台在线也不会猜选。 |
+| 未绑定 | 选择「＋ 配对咖啡机」，由本人输入机器显示的六位配对码并点击「配对」。 |
+| 仅一台 | 可直接使用。获取方案时仍会检查在线和就绪状态。 |
+| 多台 | 点击目标设备。未指定目标时，即使只有一台在线也不会猜选。 |
 
-多台时，把示例中的占位符替换为所选设备的 `device_id`，只在本机使用。指定设备未绑定、离线或忙碌时，Lab 不会改用其他设备。
+配对结果未确认时先刷新列表。同一服务进程、同一通道下，10 分钟内再次提交相同配对码只查原请求。不要反复解绑或重新配对。若设备列表仍为空，请先核对登录账号。
 
-**macOS / Linux**
+手动选择在当前标签页和当前服务会话中使用。未手动选择时仍可通过启动环境的 `COFFEEBUDDY_DEVICE_ID` 指定默认设备。指定的设备不可用时不会改选。展示方案后，机器与配方锁定至取消或过期。不要在有任务时切换账号。
 
-```bash
-COFFEEBUDDY_DEVICE_ID='所选设备编号' python3 server.py
-```
+安装自检到设备列表即可。无需发送冲煮请求、配置定时任务或启用钩子。
 
-**Windows PowerShell**
-
-```powershell
-$env:COFFEEBUDDY_DEVICE_ID = '所选设备编号'
-py -3 server.py
-```
-
-用 `get_device_context` 检查目标是否在线、空闲、无在途任务、已就绪且没有阻塞项。安装自检到此结束。无需发送冲煮请求、配置定时任务或启用钩子。
-
-### 4. 需要出杯时
+### 3. 需要出杯时
 
 在饮品卡点击「真机冲煮」。核对机器名和配方，确保物料充足、杯子已放在出液口下，再亲自点击「杯子已放好，确认冲泡」。取消或让方案过期均不会启动。启动后的「后台运行」只收起面板。
 
 ## 升级与备份
+
+**ZIP 内测用户**　先确认旧版没有待处理或结果未明的任务，停止旧服务，在程序目录外备份 `library.sqlite3`。将新包解压到另一个目录，保留旧文件夹，使用相同系统用户和原端口启动。不要覆盖解压或同时运行两版。个人库默认沿用，若要单独测试，可在启动前设置 `COFFEEBUDDY_LAB_DATA_DIR` 指向另一个程序目录外的空目录，并使用新的浏览器配置文件，避免旧浏览器数据导入。
+
+**Git 用户**
 
 1. 在项目目录执行 `git status --short --branch` 和 `git remote get-url origin`。确认是本仓库的 `main` 且无本地改动。有改动先保留现场，避免覆盖。
 2. 等所有任务结束。若结果未明，先核实原任务。停止 Lab，将[个人库目录](../README.md#本机个人库)中的 `library.sqlite3` 备份到仓库外。
@@ -86,8 +93,8 @@ py -3 server.py
 
 | 现象 | 先检查 |
 | --- | --- |
-| 面板能打开，真机方案获取失败 | 检查启动服务的终端能否找到 Codex CLI，MCP 名称、地址和授权是否正确。更新 CLI 或环境变量后重启 Lab。 |
-| 需要改用另一个账号 | 确认没有在途任务后停止服务，执行 `codex mcp logout coffeebuddy` 再执行 `codex mcp login coffeebuddy`。浏览器中选新账号，重新核对绑定及本机设备设置。 |
+| 面板能打开，真机方案获取失败 | 核对当前连接方式。直连请检查 HTTPS 证书、授权和设备，Codex 通道请检查 CLI、MCP 名称及授权。 |
+| Codex 通道需要改用另一个账号 | 确认没有在途任务后停止服务，执行 `codex mcp logout coffeebuddy` 再执行 `codex mcp login coffeebuddy`。浏览器中选新账号，重新核对绑定及本机设备设置。 |
 | 更新后个人数据看似丢失 | 先检查系统用户、数据目录、原浏览器与端口。不要用空库覆盖备份。 |
 | 方案过期 | 尚未确认的方案可关闭后重新获取。 |
 | 已确认但结果未明 | 只核对原任务，保留本机记录。不要重复点击、手动改队列或另发启动命令。 |
