@@ -1,6 +1,11 @@
-# 运行时状态（冲煮队列与状态，由 server.py / 定时任务读写）
-bridge/queue.jsonl
-bridge/status.json
+# 本机队列、状态、锁、日志与私有钩子
+/bridge/*
+!/bridge/agent-hook.example.sh
 
+# 个人库和本机配置
+*.sqlite3*
+brew-requests/
+.env
+.env.*
 __pycache__/
 .DS_Store

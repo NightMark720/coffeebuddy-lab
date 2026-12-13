@@ -1,0 +1,135 @@
+/* 共用包装图层。开袋时底图交叉淡入，印字和贴纸保持原位。 */
+.pack-art{position:relative;display:block;container-type:inline-size;width:100%;aspect-ratio:3/4;user-select:none;color:#492815}
+.pack-art .pack-base,.db-pack>img{filter:var(--bag-filter,none)}
+.pack-art img.pack-base{width:100%;height:100%;display:block;object-fit:contain;margin:0;pointer-events:none}
+.pack-face{position:absolute;inset:0;transition:transform .18s}
+.pack-face::before{position:absolute;border-radius:6%;background:var(--paper-color);opacity:.88;pointer-events:none}
+[data-pack="pack_tin"] .pack-face::before{content:"";inset:48% 22% 12.8%}
+[data-pack="pack_special"] .pack-face::before{content:"";inset:45% 31% 14.5% 20%;border-radius:17% 17% 10% 10%}
+.mbv-item:is(:hover,:focus-visible) [data-pack="pack_tin"] .pack-face,
+.drink-bean-trigger:is(:hover,:focus-visible,[aria-expanded=true]) [data-pack="pack_tin"] .pack-face,
+.db-pack.just-picked [data-pack="pack_tin"] .pack-face{transform:translate(-4%,-.55%) scaleX(.96)}
+.pack-name,.pack-weight{position:absolute;display:block;text-align:center;transform:translate(-50%,-50%);white-space:nowrap;overflow:hidden;pointer-events:none}
+[data-pack="pack_tin"] .pack-name,[data-pack="pack_special"] .pack-name{color:var(--bag-ink)}
+.pack-name{font-weight:700;letter-spacing:-.035em;line-height:1.35;text-overflow:ellipsis}
+.pack-weight{color:var(--bag-ink);padding-top:1.35cqw;border-top:.28cqw solid currentColor;font:600 2.45cqw/1.1 var(--font);letter-spacing:.11em}
+.pack-art .pack-sticker{position:absolute;right:auto;bottom:auto;aspect-ratio:1;height:auto;display:block;transform:translate(-50%,-50%);margin:0}
+.pack-art img.pack-sticker{object-fit:contain;pointer-events:none}
+.personal-bean-card .bean-package{width:232px;height:auto;left:6px;top:85px}
+.personal-bean-card .bs-full{overflow:auto;overflow-wrap:anywhere;scrollbar-width:thin}
+.personal-bean-card .bs-full>*{flex-shrink:0}
+.personal-bean-card .bs-heading h3,.personal-bean-card .bs-origin,.personal-bean-card .bs-tab strong{
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+}
+.personal-bean-card .bs-spec{flex-shrink:1;overflow:auto;scrollbar-width:thin}
+.personal-bean-card .bs-spec dd,.personal-bean-card .bs-heading>div,.personal-bean-card .bs-flavor-icons{min-width:0}
+.personal-bean-card .bs-flavor-icons img{min-width:0}
+.personal-bean-card .bs-flavor-icons span{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.personal-bean-card .bs-edit{
+  flex:none;width:32px;height:44px;margin:-6px 0 0 auto;padding:7px;
+  background:transparent;border:0;color:inherit;border-radius:16px;
+}
+.personal-bean-card .bs-edit svg{display:block;width:100%;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round}
+.personal-bean-card .bs-edit:hover{background:#ffffff24}
+.personal-bean-card .bs-edit:focus-visible{outline:2px solid currentColor;outline-offset:-2px}
+.db-pack .pack-art{position:absolute;top:50%;transform:translateY(-50%);pointer-events:none}
+.db-pack.has-open.just-picked .db-pack-open,
+.drink-bean-trigger[aria-expanded=true] .db-pack.has-open .db-pack-open{opacity:1}
+.db-pack.has-open.just-picked .db-pack-closed,
+.drink-bean-trigger[aria-expanded=true] .db-pack.has-open .db-pack-closed{opacity:0}
+.mbv-item .pack-art{width:76px;margin:0 auto 3px}
+.mbv-item .pack-open{position:absolute;inset:0;opacity:0}
+.mbv-item:is(:hover,:focus-visible) .pack-base{opacity:0}
+.mbv-item:is(:hover,:focus-visible) .pack-open{opacity:1}
+@media(prefers-reduced-motion:no-preference){
+  .mbv-item .pack-base{transition:opacity .18s}
+}
+.mbv-item .mbv-name{overflow-wrap:anywhere}
+
+/* 豆袋编辑器沿用卡面贴纸册的顶栏和点阵纸。 */
+.bean-editor #personal-bean-cancel{width:44px;height:44px;font:28px/1 Arial;border-radius:50%}
+.bean-editor #personal-bean-cancel:hover{background:#f5f4f2}
+.bean-editor #pack-save{width:auto;min-width:74px;height:40px;margin-left:12px;padding:0 20px;background:var(--ink);color:white;font-size:13px}
+.bean-editor #pack-save:hover:enabled{background:#383733}
+.pack-stage{display:flex;align-items:center;justify-content:center;gap:min(8vw,110px);min-height:calc(100dvh - 76px);padding:26px 0 48px}
+.pack-display{position:relative;display:grid;justify-items:center;flex:none;width:min(41vw,53dvh,460px)}
+#pack-preview{width:100%;filter:drop-shadow(0 20px 14px #55260017)}
+#pack-preview [data-pack="pack_bag_s"]{transform:translateY(-9%) scale(1.16)}
+#pack-preview [data-pack="pack_tin"]{transform:translateY(-14%) scale(1.27)}
+#pack-preview [data-pack="pack_special"]{transform:translateY(-10%) scale(1.2)}
+#pack-styles{display:flex;width:85%;max-width:335px;justify-content:space-between;gap:4px}
+#pack-styles button{width:18%;border-radius:12px;position:relative;transition:background .18s}
+#pack-styles img{width:100%;pointer-events:none;transition:transform .22s var(--ease)}
+#pack-styles button:hover img{transform:translateY(-4px)}
+#pack-styles [aria-pressed=true]{background:#fff;box-shadow:0 3px 12px #50320e12,inset 0 0 0 1px #56361935}
+#pack-styles [aria-pressed=true]::after{content:"";position:absolute;bottom:-8px;width:5px;height:5px;border-radius:50%;background:var(--orange)}
+#pack-preview .pack-sticker{cursor:grab;touch-action:none;border-radius:28%;-webkit-touch-callout:none}
+#pack-preview .pack-sticker img{display:block;width:100%;pointer-events:none;transition:transform .23s var(--ease),filter .23s}
+#pack-preview .pack-sticker:hover img,#pack-preview .pack-sticker[aria-pressed=true] img{transform:translateY(-3%) rotate(-4deg) scale(1.06);filter:drop-shadow(2px 5px 3px #50280942)}
+#pack-preview .pack-sticker[aria-pressed=true]{outline:1.5px dashed #6b371b;outline-offset:-2px;z-index:1}
+#pack-preview .pack-sticker:active{cursor:grabbing}
+.bean-editor .pack-sheet{width:min(43vw,58dvh,472px);min-width:335px;aspect-ratio:auto;padding:clamp(24px,3vw,38px);transform:rotate(1deg)}
+.pack-heading,.pack-pair{display:flex;align-items:center;justify-content:space-between;gap:5cqw}
+.pack-heading h2{font-size:clamp(21px,6cqw,29px);font-weight:650;letter-spacing:-.035em}
+.pack-heading small{font:500 11px/1 var(--mono);letter-spacing:.11em;white-space:nowrap}
+.pack-heading>small{border:1px solid #695a44;border-radius:50%;padding:9px 11px;transform:rotate(-9deg);color:var(--badge-ink);background:var(--passport-color)}
+.pack-field{display:block;min-width:0;width:100%;margin-top:4cqw}
+.pack-field span{display:block;font-size:clamp(11px,3cqw,13px);color:#76674e;letter-spacing:.06em}
+.pack-field input{width:100%;background:transparent;border:none;border-bottom:1px solid #b9ad986e;padding:1.4cqw 0 1.5cqw;font:500 clamp(15px,4.2cqw,18px)/1.3 var(--font);color:#28231e;border-radius:0}
+.pack-field input::placeholder{color:#aba393;font-weight:400}
+.pack-field input:focus{outline:none;border-color:#b24122}
+.pack-palette{margin-top:5cqw}
+.pack-palette .pack-heading{font-size:14px;gap:3cqw}
+.pack-palette .flavor-pages{margin-left:auto}
+.pack-palette .flavor-pages button{min-width:32px;min-height:32px}
+#pack-tabs{display:flex;gap:4cqw}
+#pack-tabs button{font-size:clamp(12px,3.5cqw,15px);white-space:nowrap;height:34px;color:#746959;border-bottom:2px solid transparent}
+#pack-tabs button[aria-pressed=true]{color:var(--ink);font-weight:600;border-color:var(--orange)}
+#pack-done{position:absolute;top:4px;right:0;background:#fff;padding:7px 12px;border:1px solid #b24122;border-radius:20px;font-size:12px;color:#b24122}
+#pack-choices{display:grid;grid-template-columns:repeat(5,1fr);grid-template-rows:repeat(2,18cqw);align-items:center;gap:1cqw 2cqw;margin-top:1cqw}
+#pack-choices button{position:relative;height:18cqw;min-width:0;transition:transform .24s var(--ease)}
+#pack-choices img{position:absolute;width:100%;height:100%;object-fit:contain;pointer-events:none;filter:drop-shadow(0 2px 1px #4b2a0c20)}
+#pack-choices button[aria-pressed=true] img{opacity:.32;filter:grayscale(.4)}
+#pack-choices button:hover{transform:translateY(-5px) rotate(-6deg) scale(1.08)}
+#pack-choices button:hover img{opacity:1;filter:drop-shadow(0 7px 4px #4b2a0c30)}
+@media(prefers-reduced-motion:no-preference){
+  #pack-preview .pack-sticker img{animation:pack-stick .32s var(--ease)}
+  @keyframes pack-stick{from{opacity:.25;transform:translateY(-9%) rotate(-10deg) scale(1.15)}75%{transform:scale(.97)}}
+}
+@media(max-width:760px){
+  .bean-editor header{height:58px;padding:0 10px}
+  .pack-stage{flex-direction:column;gap:15px;padding:0 0 10px;min-height:0}
+  .pack-display{width:min(88vw,350px)}
+  #pack-preview{width:min(60vw,20dvh,220px)}
+  #pack-styles{width:min(76vw,245px)}
+  #pack-styles button{height:44px}
+  #pack-styles img{width:33px}
+  #pack-tabs{gap:3cqw}
+  #pack-done{font-size:11px;padding:6px}
+  .bean-editor .pack-sheet{transform:none;min-width:0;width:min(94vw,415px);padding:16px 24px}
+  .pack-field{margin-top:8px}
+  .pack-field input{font-size:16px;padding:4px 0}
+  .pack-palette{margin-top:12px}
+}
+@media(max-height:550px) and (orientation:landscape){
+  .pack-stage{flex-direction:row;gap:4vw;align-items:start;padding:24px 0}
+  .pack-display{position:sticky;top:60px;width:min(36vw,52dvh)}
+  .bean-editor .pack-sheet{width:52vw;min-width:280px;transform:none;padding:18px}
+}
+
+@media(prefers-reduced-motion:reduce){.pack-face{transition:none}}
+
+@container (max-width:370px){
+  .pack-palette .flavor-heading,.pack-palette #pack-tabs{gap:2cqw}
+  .pack-palette #pack-tabs button{font-size:11px}
+  .pack-palette .flavor-pages button{width:26px;min-width:26px}
+  .pack-palette .flavor-filter summary{padding:5px 7px}
+}
+@container (max-width:310px){
+  .pack-palette .flavor-heading,.pack-palette #pack-tabs{gap:1.6cqw}
+  .pack-palette .flavor-heading{flex-wrap:wrap;row-gap:0;min-height:36px}
+  .pack-palette .flavor-pages button{width:24px;min-width:24px}
+  .pack-palette .flavor-pages button:disabled{display:none}
+  .pack-palette #pack-page{font-size:10px;letter-spacing:0;word-spacing:-2px}
+  .pack-palette .flavor-filter summary{padding:5px 6px;gap:4px}
+}

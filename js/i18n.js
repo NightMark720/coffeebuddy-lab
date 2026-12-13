@@ -6,6 +6,8 @@
   const exact = {
     "CoffeeBuddy Lab — 饮品 / 调节 / 豆仓": "CoffeeBuddy Lab — Drinks / Tune / Beans",
     "饮品": "Drinks", "调节": "Tune", "豆仓": "Beans",
+    "冲煮前核对设备": "Checked before brewing",
+    "已绑定多台机器，请在本机设置 COFFEEBUDDY_DEVICE_ID 后重启 Lab": "Multiple machines paired. Set COFFEEBUDDY_DEVICE_ID locally and restart Lab.",
     "在线": "Online", "离线": "Offline", "当前": "Current", "切换机器": "Switch machine",
     "选择当前饮品使用的咖啡豆": "Choose beans for this drink",
     "选择本杯咖啡豆": "Choose beans for this cup", "本杯用豆 · 选择咖啡豆": "Beans for this cup · Choose",
@@ -22,20 +24,61 @@
     "这款饮品没有浓缩压力曲线。在右侧调整粉量、研磨度、水量和冷萃时间。": "No espresso curve for this drink. Adjust dose, grind, water and cold-brew time on the right.",
     "添加节点": "Add stage", "重置": "Reset", "拖动节点调压 · 双击节点删除": "Drag to adjust · Double-click to remove",
     "参数 *": "Parameters *", "调节研磨度": "Adjust grind", "研磨度": "Grind", "奶泡密度": "Foam density",
+    "研磨度 GRIND": "Grind", "奶泡密度 FOAM": "Foam density", "后加热水 HOT WATER": "Added hot water",
+    "热水温度 TEMP": "Hot-water temperature", "冷萃时间 TIME": "Cold-brew time",
     "调节奶泡密度": "Adjust foam density", "保存饮品配方": "Save recipe",
     "支豆": "beans", "卡片随冲煮记录自动生成 · 占位卡待真实数据替换": "Cards follow brew history · Placeholders await live data",
     "当前豆子": "Current beans", "模拟数据": "Simulation", "当前步骤": "Current step", "准备中": "Preparing",
+    "当前豆子 · {bean}": "Current beans · {bean}",
+    "选择当前饮品使用的咖啡豆，当前为{bean}": "Choose beans for this drink. Current: {bean}",
+    "查看{bean}咖啡豆详细信息": "View {bean} bean details",
+    "关闭{bean}介绍": "Close {bean} details",
+    "删除{bean}": "Delete {bean}",
+    "再次点击确认删除{bean}": "Click again to delete {bean}",
+    "{drink} 参数冲泡确认卡": "{drink} brew parameter check",
+    "杯子已放好，确认冲泡": "Cup in place · Start brew",
+    "正在核对机器和配方…": "Checking machine and recipe…",
+    "{machine} · {drink}\n\n{summary}\n\n请将杯子放在出液口下方。确认后立即启动本杯。":
+      "{machine} · {drink}\n\n{summary}\n\nPlace your cup under the outlet. Confirm to start this brew immediately.",
+    "正在确认本杯": "Confirming brew", "等待接单": "Queued", "正在核对机器状态": "Checking machine",
+    "方案已过期，请重新确认": "Recipe expired. Review it again.",
+    "启动结果未明，请勿重复冲泡": "Start unconfirmed. Do not brew again.",
+    "配方不可用，请检查参数": "Recipe unavailable. Check the settings.",
+    "无法获取方案，请检查 CoffeeBuddy 连接": "Recipe unavailable. Check the CoffeeBuddy connection.",
+    "确认失败，请重新核对方案": "Confirmation failed. Review the recipe again.",
+    "机器拒绝本次启动": "Machine rejected the start request", "机器报告冲煮失败": "Machine reported a failed brew",
+    "启动前检查失败，未发送指令": "Preflight failed. No start command was sent.",
+    "未确认出杯": "Brew not confirmed", "请求过于频繁，请稍后再试": "Too many requests. Try again later.",
     "温度": "Temperature", "时间": "Time", "取消": "Cancel", "关闭": "Close",
     "处理法": "PROCESS", "烘焙度": "ROAST", "海拔": "ALTITUDE", "豆种": "VARIETY",
     "萃取完成 · 风味峰值": "Extraction complete · Peak flavor", "分享参数": "Share recipe",
-    "复制配方 JSON": "Copy recipe JSON", "确认真机冲煮": "Confirm live brew", "确认并入队": "Confirm & queue",
+    "复制配方 JSON": "Copy recipe JSON", "确认真机冲煮": "Confirm live brew",
     "自定义名称": "Custom name", "例如：晨光拿铁": "e.g. Morning Latte", "选择饮品卡类型": "Choose card style",
+    "风味分类": "Flavor category", "全部": "All", "水果": "Fruit", "花香": "Floral",
+    "甜感": "Sweet", "香料": "Spices", "茶酒": "Tea & wine",
+    "包装款式": "Packaging", "大袋 500 g": "Large bag 500 g", "中袋 250 g": "Medium bag 250 g",
+    "小袋 125 g": "Small bag 125 g", "铁罐 250 g": "Tin 250 g", "瓶装": "Bottle",
+    "上一页贴纸": "Previous stickers", "下一页贴纸": "Next stickers", "取消替换": "Cancel swap",
+    "编辑咖啡豆": "Edit beans", "编辑包装": "Edit pack", "恢复自动排版": "Reset sticker layout",
+    "更换贴纸": "Swap sticker", "例如：花魁": "e.g. Hambela", "蜜桃、红茶、佛手柑": "Peach, black tea, bergamot",
+    "选择贴纸后可拖动或用方向键移动": "Select a sticker and drag or use the arrow keys to move it.",
+    "最多填写 8 种风味": "Enter up to 8 flavor notes",
+    "添加咖啡豆": "Add beans", "咖啡豆名称": "Bean name", "产地": "Origin", "风味（用逗号分隔）": "Flavor notes (comma separated)",
+    "个人库写入失败，请重试。": "Could not save to your library. Try again.",
+    "个人库写入失败，冲煮记录未保存。": "Could not save this brew to your library.",
+    "个人库暂时无法读取，请检查本地服务后刷新。": "Could not load your library. Check the local server and refresh.",
     "请输入饮品名称": "Enter a drink name", "生成饮品卡": "Create drink card",
     "关闭卡面自定义": "Close card customizer", "上一个素材": "Previous asset", "下一个素材": "Next asset",
     "上一个": "Previous", "下一个": "Next", "保存": "Save",
+    "贴纸册": "Sticker book", "咖啡豆": "Coffee beans", "风味": "Flavors",
+    "卡面操作": "Card tools", "撤销": "Undo", "重做": "Redo", "恢复初始卡面": "Reset card",
+    "导出卡面": "Export", "导出卡面 PNG": "Export card as PNG", "卡面导出失败，请重试。": "Could not export the card. Try again.",
+    "上一页风味": "Previous flavors", "下一页风味": "Next flavors",
+    "卡面预览，选中贴纸后用方向键移动，回车贴好，Esc 取消": "Card preview. Use the arrow keys to move a selected sticker, Enter to place it, and Escape to cancel.",
+    "已贴好{item}": "Placed {item}", "已移除{item}": "Removed {item}",
     "杯型": "Cup", "装饰": "Decor", "色纸": "Paper",
     "经典杯碟 A": "Classic cup A", "宽低杯 B": "Wide cup B", "无柄杯 C": "Handleless cup C",
-    "四粒咖啡豆 A": "Four beans A", "三粒咖啡豆 B": "Three beans B", "五粒咖啡豆 C": "Five beans C",
+    "五粒咖啡豆 A": "Five beans A", "三粒咖啡豆 B": "Three beans B", "五粒咖啡豆 C": "Five beans C",
     "色纸 01": "Paper 01", "色纸 02": "Paper 02", "色纸 03": "Paper 03", "色纸 04": "Paper 04",
     "色纸 05": "Paper 05", "色纸 06": "Paper 06", "色纸 07": "Paper 07",
     "青岚": "QINGLAN", "曼宁特": "MANINTE", "白海岸": "WHITE SEA", "哥伦比亚奥博拉赫": "OBORAHE", "奥博拉赫": "OBORAHE",
@@ -65,12 +108,28 @@
     "研磨": "Grind", "预浸": "Pre-infusion", "萃取": "Extraction", "退渣": "Eject grounds",
     "冰酿浸泡": "Cold-brew immersion", "过滤出品": "Filter & serve", "注入奶泡": "Add milk foam", "注入热水": "Add hot water",
     "COLD BREW · 冰酿曲线待接入": "COLD BREW · Curve coming soon", "完成": "Complete", "错误": "Error",
+    "查看冲煮进度": "View brew progress", "正在入队": "Queuing", "等待时间": "Wait time",
+    "蒸汽准备中": "Preparing steam", "蒸汽阶段": "Steam stage", "奶泡 · 蒸汽阶段": "Milk · Steam stage",
+    "蒸汽用时": "Steam time", "奶泡用时": "Frothing time", "锅炉温度": "Boiler temperature",
+    "清洁中": "Cleaning", "清洁用时": "Cleaning time", "等待完成确认": "Awaiting completion confirmation",
+    "预热用时": "Preheat time", "工作用时": "Brew time", "机器进度": "Machine", "估算进度": "Estimate",
+    "正在提交启动请求": "Sending start request",
+    "已中止": "Stopped", "等待机器确认": "Awaiting machine confirmation", "正在重新连接": "Reconnecting",
+    "回执更新延迟": "Awaiting update", "入队结果未知，请核对队列": "Queue status unknown. Check the queue.",
     "后台运行": "Run in background", "未知原因": "Unknown reason",
     "真机 · 待开始": "Live · Queued", "真机 · 已接单": "Live · Claimed", "真机": "Live", "真机执行中": "Live brewing",
     "已接单 · 连接机器": "Claimed · Connecting", "预备冲煮方案": "Preparing recipe", "冲煮中": "Brewing",
-    "请在当前聊天发送「开始」执行": "Send “Start” in this chat to begin",
     "方案已下发": "Recipe submitted", "启动请求已提交，等待机器接收": "Start submitted · Waiting for machine",
     "浓缩萃取中": "Extracting espresso", "退渣清理中": "Ejecting grounds", "冲煮完成": "Brew complete",
+    "锅炉预热中": "Preheating the boiler", "锅炉加热中": "Heating the boiler", "等待机器就绪": "Waiting for the machine",
+    "研磨中": "Grinding", "预浸中": "Pre-infusing", "萃取中": "Extracting", "排渣中": "Ejecting grounds", "退渣中": "Ejecting grounds",
+    "奶泡中": "Frothing milk", "打奶泡中": "Frothing milk", "注奶中": "Dispensing milk", "注热水中": "Dispensing hot water",
+    "冷萃中": "Cold brewing", "清理中": "Cleaning", "预热中": "Preheating", "加热中": "Heating",
+    "CoffeeBuddy 账号未绑定咖啡机": "No coffee machine is paired with this CoffeeBuddy account",
+    "绑定了多台机器且任务未指定目标": "Multiple coffee machines are paired. Select one for this brew.",
+    "设备离线、忙碌或不可用": "The machine is offline, busy, or unavailable",
+    "设备未就绪": "The machine is not ready", "未找到 Lab 队列任务，未冲煮": "No Lab brew is queued",
+    "缺水": "Low water", "缺豆": "Low beans", "渣盒已满": "Grounds bin full", "渣盒未安装": "Grounds bin missing",
     "萃取完成": "Extraction complete", "风味峰值": "Peak flavor", "当前冲煮完成后可切换机器": "Switch machines after this brew",
     "机器忙 —— 已有进行中的冲煮任务": "Machine busy — a brew is already in progress",
     "桥接服务未启动 —— 请在项目目录运行 npm run dev": "Bridge offline — run npm run dev in the project directory",
@@ -86,27 +145,22 @@
   };
 
   const patterns = [
-    [/^即将在「(.+)」上冲煮 (.+)。\n请确认杯子已放在出液口下方。\n\n确认后任务进入队列，请在当前聊天发送「开始」执行。$/, (_, machine, drink) => `Brew ${translate(drink.replace(/（.*?）/g, ""), "en")} on “${machine}”.\nPlace a cup under the outlet.\n\nOnce queued, send “Start” in this chat to begin.`],
-    [/^选择当前饮品使用的咖啡豆，当前为(.+)$/, (_, bean) => `Choose beans for this drink. Current: ${translate(bean, "en")}`],
+    [/^(杯型|装饰) ([ABC])$/, (_, kind, variant) => `${translate(kind, "en")} ${variant}`],
     [/^(在线|离线) · 锅炉 (.+)$/, (_, status, temp) => `${status === "在线" ? "Online" : "Offline"} · Boiler ${temp}`],
-    [/^查看(.+)咖啡豆详细信息$/, (_, name) => `View ${translate(name, "en")} bean details`],
-    [/^关闭(.+)介绍$/, (_, name) => `Close ${translate(name, "en")} details`],
-    [/^再次点击确认删除(.+)$/, (_, name) => `Click again to delete ${translate(name, "en")}`],
-    [/^删除(.+)$/, (_, name) => `Delete ${translate(name, "en")}`],
     [/^(.+)手绘咖啡包装$/, (_, name) => `${translate(name, "en")} illustrated coffee pack`],
-    [/^(.+) 参数冲泡确认卡$/, (_, name) => `${name} brew parameter check`],
+    [/^当前 (P\d+) · 压力拖动曲线$/, "Current $1 · Drag the curve to adjust pressure"],
+    [/^粉水比 (.+) · 理论匹配 ([\d.]+ ml)(?: ✓|（差 ([+-]?\d+)）) · 段数 (.+)$/, (_, ratio, target, difference, stages) =>
+      `Ratio ${ratio} · Target ${target}${difference ? ` (difference ${difference} mL)` : " ✓"} · Stages ${stages}`],
+    [/^(杯型|装饰|色纸)：(.+)$/, (_, label, name) => `${translate(label, "en")}: ${translate(name, "en")}`],
     [/^(.+) · 密度 (.+)$/, (_, left, value) => `${translate(left, "en")} · Density ${value}`],
     [/^(.+) · 刻度 (.+)$/, (_, left, value) => `${translate(left, "en")} · Grind ${value}`],
     [/^(.+) · 静置(\d+)s$/, (_, left, value) => `${translate(left, "en")} · Rest ${value}s`],
     [/^冰酿 (\d+)h · 刻度 (\d+)$/, (_, hours, grind) => `Cold brew ${hours}h · Grind ${grind}`],
-    [/^(.+) · 理论匹配 (.+)$/, (_, left, value) => `${translate(left, "en")} · Target ${value}`],
-    [/^(.+) · 段数 (.+)$/, (_, left, value) => `${translate(left, "en")} · Stages ${value}`],
     [/^(.+) · 萃取完成 · (.+)$/, (_, left, right) => `${translate(left, "en")} · Extraction complete · ${translate(right, "en")}`],
     [/^(.+)ml 冷萃$/, (_, amount) => `${amount}ml cold brew`],
     [/^(.+) 配方 —— (.+)$/, (_, left, right) => `${left} recipe — ${translate(right, "en")}`],
     [/^(.+) 冲煮配方$/, (_, name) => `${name} brew recipe`],
-    [/^冲煮 (\d+) 次$/, "Brewed $1 times"],
-    [/^已冲煮 (\d+) 次$/, "Brewed $1 times"],
+    [/^(?:已)?冲煮 (\d+) 次$/, (_, count) => `Brewed ${count} ${count === "1" ? "time" : "times"}`],
     [/^最近 (.+)$/, "Last $1"],
     [/^失败：(.+)$/, (_, detail) => `Failed: ${translate(detail, "en")}`],
     [/^提交失败：(.+)$/, (_, detail) => `Submit failed: ${translate(detail, "en")}`],
@@ -125,7 +179,10 @@
     "low_water": "Low water", "device_busy:busy": "Machine busy",
   };
 
-  const replacements = { ...exact, ...terms };
+  // 单字素材名只作整词匹配，避免翻译用户输入中的部分文字。
+  const stickerNames = new Map(Object.values(BEAN_ASSETS).flat().map(item => [item.name, item.en]));
+  const replacements = Object.entries({ ...exact, ...terms }).sort((a, b) => b[0].length - a[0].length);
+  const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
   let current = "zh";
   let applying = false;
   let observer = null;
@@ -135,45 +192,66 @@
     if (language === "zh" || !source.trim()) return source;
     const leading = source.match(/^\s*/)[0];
     const trailing = source.match(/\s*$/)[0];
-    const core = source.trim();
-    if (exact[core]) return leading + exact[core] + trailing;
-    let output = source;
+    const core = source.trim().replace(/[^\S\n]+/g, " ");
+    if (hasOwn(exact, core)) return leading + exact[core] + trailing;
+    if (stickerNames.has(core)) return leading + stickerNames.get(core) + trailing;
     for (const [pattern, replacement] of patterns) {
-      if (pattern.test(output)) {
-        output = output.replace(pattern, replacement);
-        break;
-      }
+      if (pattern.test(core)) return leading + core.replace(pattern, replacement) + trailing;
     }
-    for (const [zh, en] of Object.entries(replacements).sort((a, b) => b[0].length - a[0].length)) {
+    let output = core;
+    for (const [zh, en] of replacements) {
       output = output.split(zh).join(en);
     }
-    return output;
+    return output === core ? source : leading + output + trailing;
+  }
+
+  function format(source, fields = {}) {
+    return translate(source).replace(/\{(\w+)\}/g, (placeholder, key) => {
+      if (!hasOwn(fields, key)) return placeholder;
+      const value = fields[key];
+      return Array.isArray(value) ? value[current === "en" ? 1 : 0] : value;
+    });
   }
 
   function ignored(element) {
-    return element.closest?.("[data-i18n-ignore]");
+    return element?.closest?.("[data-i18n-ignore]");
   }
 
   function translateTextNode(node) {
-    if (!node.nodeValue.trim() || ignored(node.parentElement)) return;
-    if (node.__i18nOriginal === undefined) node.__i18nOriginal = node.nodeValue;
-    const next = translate(node.__i18nOriginal, current);
+    if (ignored(node.parentElement)) return;
+    if (node.__i18nOriginal === undefined && !node.nodeValue.trim()) return;
+    if (node.__i18nRendered !== node.nodeValue) node.__i18nOriginal = node.nodeValue;
+    const next = format(node.__i18nOriginal, node.__i18nFields);
+    node.__i18nRendered = next;
     if (node.nodeValue !== next) node.nodeValue = next;
   }
 
   function translateAttribute(element, name) {
     if (ignored(element) || !element.hasAttribute(name)) return;
     element.__i18nAttributes ||= {};
-    element.__i18nPreviousAttributes ||= {};
     const value = element.getAttribute(name);
-    const original = element.__i18nAttributes[name];
-    const previous = element.__i18nPreviousAttributes[name];
-    if (original === undefined || (previous !== undefined && value !== previous)) {
-      element.__i18nAttributes[name] = value;
+    let record = element.__i18nAttributes[name];
+    if (!record || record.rendered !== value) {
+      record = element.__i18nAttributes[name] = { source: value };
     }
-    const next = translate(element.__i18nAttributes[name], current);
-    if (value !== next) element.setAttribute(name, next);
-    element.__i18nPreviousAttributes[name] = next;
+    record.rendered = format(record.source, record.fields);
+    if (value !== record.rendered) element.setAttribute(name, record.rendered);
+  }
+
+  function text(element, source, fields) {
+    const rendered = format(source, fields);
+    const node = document.createTextNode(rendered);
+    node.__i18nOriginal = source;
+    node.__i18nRendered = rendered;
+    node.__i18nFields = fields;
+    element.replaceChildren(node);
+  }
+
+  function attribute(element, name, source, fields) {
+    element.__i18nAttributes ||= {};
+    const rendered = format(source, fields);
+    element.__i18nAttributes[name] = { source, fields, rendered };
+    if (element.getAttribute(name) !== rendered) element.setAttribute(name, rendered);
   }
 
   function walk(root, callback) {
@@ -208,7 +286,7 @@
     const button = document.querySelector("#language-toggle");
     if (!button) return;
     const code = document.querySelector("#language-code");
-    const target = current === "zh" ? "English" : "中文";
+    const target = current === "zh" ? "English" : "Chinese";
     code.textContent = current === "zh" ? "EN" : "中";
     button.setAttribute("aria-label", `Switch to ${target}`);
     button.setAttribute("title", `Switch to ${target}`);
@@ -265,7 +343,9 @@
   }
 
   window.I18N = {
-    t: (value) => translate(value, current),
+    t: translate,
+    text,
+    attribute,
     setLanguage,
     refresh,
     get current() { return current; },

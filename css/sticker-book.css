@@ -1,0 +1,139 @@
+/* 贴纸册 · 全屏编辑器，和饮品页的卡面共用素材及坐标 */
+.sticker-book{
+  position:fixed;inset:0;width:100vw;height:100dvh;max-width:100vw;max-height:none;
+  border:0;padding:0;margin:0;overflow:auto;overscroll-behavior:contain;
+  background:#f8f8f6;color:#201e1a;font-family:var(--font);
+}
+.sticker-book::backdrop{background:#f8f8f6}
+.sticker-book .book-identity{gap:12px}
+.sticker-book #card-custom-close{width:44px;height:44px;border-radius:50%}
+.sticker-book #card-custom-close:hover{background:#f1f0ed}
+.sticker-book #card-custom-close svg{width:23px;stroke:currentColor;stroke-width:1.6;fill:none}
+.sticker-book #card-custom-save{width:auto;min-width:74px;height:40px;padding:0 20px;background:var(--ink);color:white;font-size:13px;margin-left:10px}
+.sticker-book #card-custom-save:hover{background:#383733}
+.sticker-book .book-error{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);background:#fff0eb;color:#902b15;z-index:4;border-radius:8px;padding:12px}
+.sticker-book .book-error:empty{display:none}
+.sticker-book[aria-busy=true]>*{pointer-events:none}
+
+.sticker-book{--ink:#201e1a;--orange:#dc452c;--ease:cubic-bezier(.22,.74,.17,1);--size:min(39vw,61dvh,482px)}
+.sticker-book button{background:none;border:0;font:inherit;display:grid;place-items:center;color:inherit;padding:0;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;user-select:none}
+.sticker-book button:focus-visible,.sticker-book #custom-preview-card:focus-visible{outline:2px solid #b24122;outline-offset:2px;border-radius:12px}
+.sticker-book header,.sticker-book .book-tools,.sticker-book .book-identity,.sticker-book .head,.sticker-book .section,.sticker-book .items,.sticker-book .flavor-pages{display:flex;align-items:center}
+.sticker-book header{position:sticky;top:0;z-index:3;height:76px;justify-content:space-between;background:#fff;border-bottom:1px solid #ecebe8;padding:0 clamp(16px,3.3vw,72px)}
+.sticker-book .book-brand{font-size:12px;font-weight:650;letter-spacing:.17em;white-space:nowrap}
+.sticker-book .book-brand b{font:700 17px Arial;color:var(--orange);margin-left:6px}
+.sticker-book .book-tools button{border-radius:24px;width:44px;height:44px;transition:background .2s,transform .2s}
+.sticker-book button:disabled{opacity:.23;cursor:default}
+.sticker-book .book-tools svg,.sticker-book .flavor-pages svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.sticker-book .book-tools button:not(#card-custom-save):hover:enabled,.sticker-book .flavor-pages button:hover{background:#eeede9}
+.sticker-book .book-tools button:active:enabled,.sticker-book .flavor-pages button:active{transform:scale(.93)}
+.sticker-book #book-export{width:auto;display:flex;font-weight:500;font-size:13px;margin-left:6px;gap:9px;padding:0 12px;height:40px;letter-spacing:.05em}
+.sticker-book #book-export svg{width:16px}
+.sticker-book .book-stage{min-height:calc(100dvh - 76px);display:flex;align-items:center;justify-content:center;gap:calc(var(--size)*.32);padding:36px 0 54px}
+.sticker-book #custom-preview-card{width:calc(var(--size)*.91);aspect-ratio:3/4;touch-action:none;background:white;box-shadow:0 30px 55px -24px #563c2030,0 5px 12px #392f250b,0 0 0 1px #48260506;border-radius:5% / 3.75%;user-select:none;-webkit-user-select:none;overflow:hidden;outline:none}
+.sticker-book #custom-preview-card.target{box-shadow:0 22px 48px -20px #563c2040,0 0 0 2px #db583c66}
+.sticker-book .book-shelf{display:contents}
+.sticker-book .section h3{font:inherit}
+.sticker-book .sheet{width:var(--size);aspect-ratio: .79;position:relative;transform:rotate(1.5deg);container-type:inline-size;
+  background-color:#fffef9;background-image:radial-gradient(circle,#6f552520 .7px,transparent .9px);background-size:14px 14px;
+  box-shadow:0 18px 36px -18px #47320c29,0 3px 6px #35200309,0 0 0 1px #45351e0a;border-radius:5px;user-select:none;-webkit-user-select:none}
+.sticker-book .inside{position:absolute;inset:0;padding:5.6cqw 7.2cqw 6cqw;display:flex;flex-direction:column;justify-content:space-between}
+.sticker-book .head{justify-content:space-between;height:9cqw;gap:2cqw}
+.sticker-book .head .stamp{width:8.8cqw;height:8.8cqw;transform:rotate(-10deg)}
+.sticker-book .head h2{font-size:5.6cqw;letter-spacing:-.05em;line-height:1;font-weight:700;margin:0 auto 0 0}
+.sticker-book .head small{font:500 2.38cqw ui-monospace,monospace;letter-spacing:.12em}
+.sticker-book .section{height:5.8cqw;gap:3cqw;margin:0;color:#625e56;font-size:max(11px,2.72cqw);letter-spacing:.11em;font-weight:500}
+.sticker-book .section:after{content:'';height:1px;background:repeating-linear-gradient(to right,#d8d5ca 0 4px,transparent 4px 8px);flex:1}
+.sticker-book .flavor-pages{order:2;gap:0;margin-right:-2.2cqw;font-size:2.4cqw;letter-spacing:.04em;font-variant-numeric:tabular-nums}
+.sticker-book .flavor-pages button{width:8cqw;height:8cqw;border-radius:50%}
+.sticker-book .flavor-pages button svg{width:3.8cqw;height:3.8cqw}
+.sticker-book .items{justify-content:space-between}
+.sticker-book .items button{position:relative;flex:1;height:100%;min-width:0;touch-action:none;cursor:grab;outline-offset:0}
+.sticker-book .items svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;transform:rotate(var(--tilt));transition:scale .22s var(--ease),translate .22s var(--ease),filter .22s;
+  filter:drop-shadow(0 .45cqw .36cqw #452a1626) drop-shadow(0 .1cqw .07cqw #452a161f)}
+.sticker-book #cups{height:26cqw}
+.sticker-book #decorations{height:14cqw}
+.sticker-book #decorations button+button:before{content:'';position:absolute;left:0;top:23%;height:54%;border-left:1px dashed #dcd7cc}
+.sticker-book #flavors{height:15.8cqw;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));grid-template-rows:100%}
+.sticker-book #papers{height:14cqw;gap:1.1cqw}
+.sticker-book .items button[aria-pressed=true] svg{filter:none}
+.sticker-book .items .imprint{display:none}
+.sticker-book .items [aria-pressed=true] .imprint{display:block}
+.sticker-book .items [aria-pressed=true] .sticker{display:none}
+.sticker-book .items button:hover svg,.sticker-book .items button:focus-visible svg{translate:0 -.85cqw;scale:1.06}
+.sticker-book .items button:hover .imprint,.sticker-book .items button:focus-visible .imprint{display:none}
+.sticker-book .items button:hover .sticker,.sticker-book .items button:focus-visible .sticker{display:block}
+.sticker-book .items button:hover svg{filter:drop-shadow(0 1.3cqw .85cqw #452a1629)}
+.sticker-book #papers button{touch-action:pan-y;cursor:pointer;transition:translate .24s var(--ease)}
+.sticker-book #papers button:before{content:'';position:absolute;inset:5% 1% 2%;background:var(--paper) center/cover;border-radius:1.15cqw;box-shadow:0 1px 3px #47200720}
+.sticker-book #papers button[aria-pressed=true]:after{content:'';width:2cqw;height:1.05cqw;transform:translateY(-.3cqw) rotate(-45deg);border:solid white;border-width:0 0 2px 2px}
+.sticker-book #papers button[aria-pressed=true],.sticker-book #papers button:hover{translate:0 -1.25cqw}
+.sticker-book #papers button[aria-pressed=true]:before{outline:1px solid #594737;outline-offset:2px}
+.sticker-book .items button.lifting svg{filter:none;translate:none;scale:1}
+.sticker-book .items button.lifting .imprint{display:block}
+.sticker-book .items button.lifting .sticker{display:none}
+.sticker-book #book-fly{position:fixed;transform:rotate(-4deg);transition:width .14s var(--ease),height .14s var(--ease),transform .14s var(--ease);z-index:5;pointer-events:none;overflow:visible;filter:drop-shadow(0 12px 8px #41240930)}
+.sticker-book [hidden]{display:none!important}
+.sticker-book .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+@media(max-width:760px) and (orientation:portrait){
+  .sticker-book{--size:min(90vw,420px,max(286px,43dvh))}
+  .sticker-book header{height:58px;padding:0 8px}
+  .sticker-book .book-brand{display:none}
+  .sticker-book .book-tools button{width:36px;height:40px}
+  .sticker-book .book-tools svg{width:17px}
+  .sticker-book #book-export{width:36px;height:36px;padding:0;justify-content:center;margin-left:6px}
+  .sticker-book #book-export span{display:none}
+  .sticker-book .book-stage{min-height:0;height:calc(100dvh - 58px);flex-direction:column;justify-content:flex-start;gap:0;padding:12px 0 0}
+  .sticker-book #custom-preview-card{width:min(49vw,24dvh);flex:none;z-index:1}
+  .sticker-book .book-shelf{display:block;width:100%;overflow-y:auto;padding:16px 0 10px}
+  .sticker-book .sheet{margin:auto;transform:none}
+  .sticker-book .flavor-pages button{height:36px;width:36px}
+  .sticker-book .head small,.sticker-book .flavor-pages{font-size:10px}
+}
+@media(max-height:550px) and (orientation:landscape){
+  .sticker-book{--size:min(39vw,calc((100dvh - 78px)*.79))}
+  .sticker-book header{height:48px}
+  .sticker-book .book-stage{padding:12px 0;min-height:calc(100dvh - 48px)}
+}
+@media(max-width:680px){
+  .sticker-book .book-brand{display:none}
+  .sticker-book #book-export span{display:none}
+  .sticker-book #book-export{width:36px;padding:0}
+}
+@media(prefers-reduced-motion:reduce){
+  .sticker-book *,.card-customize-link span{transition:none!important}
+  .sticker-book .items button svg,.sticker-book .items button:hover{translate:none;scale:none}
+}
+
+/* 两个贴纸册共用风味分类，展开时覆盖上方内容，贴纸位置不动。 */
+.sticker-book .flavor-heading{position:relative;z-index:1}
+.flavor-filter{flex:none;font:500 clamp(11px,2.8cqw,13px)/1.25 var(--font);letter-spacing:0}
+.flavor-filter summary{
+  display:flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;list-style:none;
+  padding:5px 10px;border-radius:20px;color:#7f432e;background:#f6ebe0;white-space:nowrap;
+}
+.flavor-filter summary::-webkit-details-marker{display:none}
+.flavor-filter summary:after{content:"";width:5px;height:5px;border:solid currentColor;border-width:0 1.4px 1.4px 0;transform:translateY(-1px) rotate(45deg)}
+.flavor-filter[open] summary:after{transform:translateY(1px) rotate(225deg)}
+.flavor-filter summary:focus-visible{outline:2px solid #b24122;outline-offset:2px}
+.flavor-filter[open] summary,.flavor-filter summary:hover{background:#efdfd0}
+.flavor-options{
+  position:absolute;bottom:calc(100% + 9px);left:0;right:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));
+  padding:7px;gap:3px;border-radius:14px;background:#fffefa;border:1px solid #ebe4d9;
+  box-shadow:0 8px 22px #5636191c,0 2px 4px #5636190a;
+}
+.sticker-book .flavor-options button{
+  display:flex;align-items:center;justify-content:space-between;padding:0 clamp(5px,2cqw,12px);
+  min-height:36px;gap:2px;border-radius:8px;color:#3a302a;text-align:left;
+}
+.flavor-count{font:500 10px/1 var(--mono);color:#827669}
+.sticker-book .flavor-options button:hover{background:#f7f4ed}
+.sticker-book .flavor-options button[aria-pressed=true]{color:#a0361d;background:#fae8dc}
+.flavor-options [aria-pressed=true] .flavor-count{color:inherit}
+@container (max-width:310px){
+  .sticker-book .flavor-options button{padding:0 4px}
+}
+@media(prefers-reduced-motion:no-preference){
+  .flavor-filter[open] .flavor-options{animation:flavor-open .18s var(--ease)}
+  @keyframes flavor-open{from{opacity:0;transform:translateY(5px)}}
+}

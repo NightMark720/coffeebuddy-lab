@@ -1,119 +1,95 @@
-# 朋友上手指南
+# 安装、连接与升级
 
-把 CoffeeBuddy Lab 跑在自己的 Citaly 咖啡机上，只需要三步：改配置 → 起服务 → 连 agent。
+想让 Agent 代为操作，可复制[分步提示词](install-prompt.md)。只用本机面板，完成第一节即可。
 
-> 懒人版：直接把 [`docs/install-prompt.md`](./install-prompt.md) 里的提示词粘给你的 agent，全自动部署，只需人工念一次配对码、点一次授权。
+## 启动本机面板
 
-## 第 0 步：改配置（可跳过）
-
-只有一台机器时不用修改。需要切换多台机器时，编辑 `js/data.js` 里的 `MACHINES` 数组，按现有对象的格式增加设备并修改 `id`、`name`（设备 ID 在 CoffeeBuddy App「设备信息」页可以看到）。
-
-页面右上角点击机器名即可切换，选择会保存在当前浏览器，之后的真机冲煮任务会提交到所选设备。冲煮进行中会暂时锁定切换，避免混淆正在执行的机器。页面未提交设备 ID 时，`server.py` 会使用 `MACHINES` 首项，无需再单独修改服务端。
-
-## 第 1 步：起桥接服务（必做）
+准备 Git 和 Python 3。若已下载 ZIP，解压后在含有 `server.py` 的目录执行最后一行。
 
 ```bash
-npm run dev        # 打开 http://127.0.0.1:7100
-# 也可以直接运行：python3 server.py
+git clone https://github.com/NightMark720/coffeebuddy-lab.git
+cd coffeebuddy-lab
+python3 server.py
 ```
 
-需要更换端口时：
+- Windows 可用 `py -3 server.py`。已装 npm 的环境也可以运行 `npm run dev`，它会调用 `python3 server.py`。
+- 服务运行时保持终端打开，浏览器访问 <http://127.0.0.1:7100>。不要直接双击 HTML。只在本机回环地址运行，避免将个人库、队列或控制接口暴露到网络。
+- 如果端口已被其他应用占用，用 `python3 server.py --port 7101`，对应打开 <http://127.0.0.1:7101>。
+- 点击饮品卡上的「模拟演示」检查交互。切到豆仓，确认能看到包装。个人库读取成功时，同源的 `GET /api/library` 返回 `ok` 为真。请勿分享响应正文。
+- 等冲煮结束、确认没有待处理任务后，在运行服务的终端按 Ctrl+C 停止。
+
+## 连接真机
+
+### 1. 检查运行环境
+
+Lab 在启动服务的同一个系统用户和环境下调用 Codex CLI。请在启动 Lab 的终端检查以下命令。缺少 CLI 时，先按 [Codex CLI 安装指南](https://developers.openai.com/codex/cli/)安装并登录。
 
 ```bash
-npm run dev -- --host 127.0.0.1 --port 7101
+codex --version
+codex app-server --help
+codex mcp get coffeebuddy
 ```
 
-- 只用卡片 / 参数调节 / 模拟冲煮：到此为止，不用配 agent。
-- 要真机冲煮：继续下面第 2 步，四条路选一条。
+真机面板依赖支持 `mcpServer/tool/call` 的 `codex app-server --stdio`。其他 Agent 可以帮助安装，但仅在其他客户端添加 MCP 无法为此进程授权。聊天使用的 [CoffeeBuddy Skill](https://cmap.citaly.com/skills/coffeebuddy/SKILL.md) 可选。
 
-### 页面快速上手
+### 2. 配置 CoffeeBuddy MCP
 
-- **选豆**：饮品页左下包装支持 hover／键盘聚焦开口预览；点击进入迷你豆仓，可用鼠标滚轮或触控板横向浏览。选择结果按饮品保存在当前浏览器。
-- **调节与保存**：从顶部「调节」或饮品展开页的「调节参数」进入。四环依次控制奶泡量／牛奶、粉量、水温和液重；保存前核对 BREW CHECK 确认卡。
-- **图像动作**：展开页的冲煮、调节、模拟和合上默认显示静态图，hover／键盘聚焦时播放动画；系统开启“减少动态效果”时保持静态。
-- **包装素材**：`assets/bean_*_package.webp` 是默认包装，`assets/bean_*_open.webp` 是对应开口状态。每款豆子使用自己的素材，不要互相替换。
-
-## 第 2 步：真机冲煮，四条路选一条
-
-所有路径都依赖同一个 coffeebuddy MCP 服务：`https://cmap.citaly.com/mcp`（Streamable HTTP + OAuth，首次连接会引导登录你自己的 CoffeeBuddy 账号）。
-
-### 路径 A：当前聊天执行（推荐，任意 agent 零配置）
-
-HTML 负责交互和参数，当前聊天窗口负责冲泡分发——页面调好参数点「真机冲煮」后，回聊天说一句「开始」即可，进度实时回传页面。也支持直接说「冲一杯浓缩」下单。机器自动发现，无需填设备 ID。
-
-1. 在 agent 里添加 MCP 服务 `https://cmap.citaly.com/mcp`，完成 OAuth 登录
-2. 用六位配对码绑定自己的机器（在机器的配对界面找）
-3. 粘贴这段启动词（一次即可，之后长期有效）：
-
-```
-你是我的咖啡机助手。我的 Citaly 咖啡机已绑定在 coffeebuddy 里。项目目录在 <你的项目绝对路径>。
-
-来源锁定：凡是我从 CoffeeBuddy Lab 页面、bridge/queue.jsonl 或本地 agent 钩子发起的任务，只能走 A 队列模式，禁止转成 B 直点，禁止绕过页面确认和队列直接调用 prepare_brew / start_brew。没有匹配的 pending job 时不得冲煮；存在 pending / claimed Lab job 时，不得另起一杯直点。
-两种用法：
-A. 队列模式：我已在页面（项目目录起的 http://127.0.0.1:7100）调好参数并点了「真机冲煮」，任务在 bridge/queue.jsonl 里。
-   我说「开始」时：读取队列认领第一条 pending job，严格按 docs/executor-prompt.md 的【第 3 步】到【第 7 步】执行（机器发现与预检 → prepare_brew → start_brew → 每 3 秒查进度写入 bridge/status.json → 终态）。页面会实时显示进度。
-B. 直点模式：仅在没有任何 pending / claimed Lab job、且我明确在聊天中单独点单时使用。我说「冲一杯 XX」时：list_devices 找到我的机器（只有一台就直接用），get_device_context 预检（在线、空闲、ready=true 且无 blockers），prepare_brew（recipe_key 用菜单名），等我确认杯子放好再 start_brew，然后每 3 秒 get_command_result 报进度。
-安全要求：任何提交不确定时只重查不重复提交；任务认领后必须在 status.json 写进度；只冲队列里有的或我点名的饮品。
-```
-
-之后：页面点按钮 → 回来说「开始」；或随口说「冲一杯浓缩」。
-
-### 路径 B：agent 自带定时任务（页面点按钮全自动）
-
-适合 Kimi Work、WorkBuddy 等支持定时任务 + MCP 的平台。
-
-1. 在 agent 平台添加 coffeebuddy 服务（同路径 A 的第 1、2 步）
-2. 新建定时任务：每分钟执行，提示词直接粘贴 [`docs/executor-prompt.md`](./executor-prompt.md) 里的代码块（无需修改，机器自动发现）
-3. 若定时任务有「工作目录」设置，设为项目根目录；没有的话，把提示词里所有 `bridge/` 相对路径改成项目根的绝对路径
-4. 页面点「真机冲煮」→ 确认杯子 → 等进度遮罩走完
-
-注意：任务每分钟运行一次检查队列，空闲一轮约 7 秒。不冲咖啡时建议停用任务（点任务卡片或叫 Kimi 停用），页面提交的任务会在队列里等着，重新启用后 1 分钟内接走，不会丢。
-
-### 路径 C：系统 cron + 任意 agent（页面点按钮全自动）
-
-适合会一点命令行的朋友。以 Codex 为例：
-
-1. `~/.codex/config.toml` 添加：
-
-```toml
-[mcp_servers.coffeebuddy]
-url = "https://cmap.citaly.com/mcp"
-```
-
-2. 首次在 Codex 里调用 coffeebuddy 工具完成 OAuth 登录和机器绑定
-3. crontab 加一条（把路径换成你的项目路径）：
-
-```
-* * * * * cd /你的路径/coffee-lab && codex exec --sandbox read-only "你是 CoffeeBuddy Lab 真机冲煮执行器。严格按 docs/executor-prompt.md 的【执行器提示词】执行一轮队列消费，机器自动发现，不要有多余动作。" >> /tmp/coffee-executor.log 2>&1
-```
-
-页面体验和路径 B 一致。
-
-### 路径 D：本地 agent 钩子（WorkBuddy / Codex CLI，秒级全自动）
-
-适合 WorkBuddy（CodeBuddy CLI）等定时粒度太粗、但支持非交互执行的平台。**零定时任务，点击后秒级下发**。
-
-1. 完成路径 A 第 1、2 步（MCP 登录 + 绑定机器）
-2. 启用钩子：
+仅当 `coffeebuddy` 尚未添加时运行下面的命令。如果同名服务地址不同，先核对配置。
 
 ```bash
-cp bridge/agent-hook.example.sh bridge/agent-hook.sh
-chmod +x bridge/agent-hook.sh
+codex mcp add coffeebuddy --url https://cmap.citaly.com/mcp
 ```
 
-3. 打开页面点「真机冲煮」→ `server.py` 收到请求后立即唤起本地 agent 执行，进度照常回传页面
+如果还未授权，执行 `codex mcp login coffeebuddy`，在浏览器中登录绑定咖啡机的账号。不要将授权令牌、配对码或完整配置贴到公开仓库。
 
-注意：
+### 3. 核对绑定和目标设备
 
-- 钩子与定时执行器**同时开着也安全**：执行器提示词内置「钩子优先」规则，检测到 `bridge/agent-hook.sh` 会自动让路
-- 示例脚本里 `codebuddy -p -y` 的 `-y` 表示跳过执行权限确认，请知悉含义后使用；Codex 用户脚本里有现成备选行
+请已连接的 Agent 只读调用 `list_devices`。若刚添加 MCP，可能需要重新打开 Agent 会话。
+
+| 绑定情况 | 操作 |
+| --- | --- |
+| 未绑定 | 用目标账号完成 CoffeeBuddy 配对，再次查看设备列表。换账号前先核对原绑定关系。 |
+| 仅一台 | 保持默认设置。获取方案时自动匹配该设备。 |
+| 多台 | 明确选择目标，由启动 Lab 的进程设置 `COFFEEBUDDY_DEVICE_ID`。即使只有一台在线也不会猜选。 |
+
+多台时，把示例中的占位符替换为所选设备的 `device_id`，只在本机使用。指定设备未绑定、离线或忙碌时，Lab 不会改用其他设备。
+
+**macOS / Linux**
+
+```bash
+COFFEEBUDDY_DEVICE_ID='所选设备编号' python3 server.py
+```
+
+**Windows PowerShell**
+
+```powershell
+$env:COFFEEBUDDY_DEVICE_ID = '所选设备编号'
+py -3 server.py
+```
+
+用 `get_device_context` 检查目标是否在线、空闲、无在途任务、已就绪且没有阻塞项。安装自检到此结束。无需发送冲煮请求、配置定时任务或启用钩子。
+
+### 4. 需要出杯时
+
+在饮品卡点击「真机冲煮」。核对机器名和配方，确保物料充足、杯子已放在出液口下，再亲自点击「杯子已放好，确认冲泡」。取消或让方案过期均不会启动。启动后的「后台运行」只收起面板。
+
+## 升级与备份
+
+1. 在项目目录执行 `git status --short --branch` 和 `git remote get-url origin`。确认是本仓库的 `main` 且无本地改动。有改动先保留现场，避免覆盖。
+2. 等所有任务结束。若结果未明，先核实原任务。停止 Lab，将[个人库目录](../README.md#本机个人库)中的 `library.sqlite3` 备份到仓库外。
+3. 在原目录执行 `git pull --ff-only origin main`。分支分叉时停止更新，保留本地提交。ZIP 用户可解压到新目录，保留旧目录中的本机运行记录。
+4. 执行 `python3 -m unittest discover -s tests -v`。成功后使用原系统用户、环境变量和端口启动，刷新页面核对卡面、配方和豆仓。首次从旧版迁移时请使用原浏览器和完整地址。
+
+个人库按电脑登录用户存放。更换 CoffeeBuddy 授权账号不会自动切换配方库。如需分开保存，可将 `COFFEEBUDDY_LAB_DATA_DIR` 指向不同的仓库外目录。不要把数据库、`brew-requests/`、`bridge/` 运行文件或 OAuth 凭据放进 Git。
 
 ## 常见问题
 
-- **页面缩略图裂了？** 确认是从仓库完整克隆的，`assets/` 目录在。
-- **内嵌预览点击「真机冲煮」没反应？** 请拉取当前版本。页面已改用内置确认框和轻提示，不再依赖 WebView 可能屏蔽的原生 `confirm()` / `alert()`。
-- **更新后仍像旧版？** 本地 CSS、JS 引用已带版本号；继续修改前端时同步更新 `index.html` 中的 `?v=` 参数，再刷新预览。
-- **旧版本 agent 绕过 Lab 直接冲煮？** 拉取当前版本后，路径 A 重新粘贴启动词，路径 B／C 更新执行器提示词；路径 D 还需重新复制 `bridge/agent-hook.example.sh` 为 `bridge/agent-hook.sh` 并赋予执行权限。已有的 `agent-hook.sh` 不会随 `git pull` 自动更新。
-- **确认真机冲煮后机器不动？** 当前聊天执行路径需要再回聊天发送「开始」；确认框和进度页都会提示。需要点击后自动执行时，选择上面的本地钩子或定时任务。
-- **真机冲煮报错「水量与目标液重不匹配」？** 自定义配方需满足：各段水量之和 = 目标液重 + 2 × 粉量。页面侧已自动配平；路径 A 手搓配方时自己算一下。
-- **不想用了？** 停掉 `server.py` 和定时任务即可，机器不受影响。
+| 现象 | 先检查 |
+| --- | --- |
+| 面板能打开，真机方案获取失败 | 检查启动服务的终端能否找到 Codex CLI，MCP 名称、地址和授权是否正确。更新 CLI 或环境变量后重启 Lab。 |
+| 需要改用另一个账号 | 确认没有在途任务后停止服务，执行 `codex mcp logout coffeebuddy` 再执行 `codex mcp login coffeebuddy`。浏览器中选新账号，重新核对绑定及本机设备设置。 |
+| 更新后个人数据看似丢失 | 先检查系统用户、数据目录、原浏览器与端口。不要用空库覆盖备份。 |
+| 方案过期 | 尚未确认的方案可关闭后重新获取。 |
+| 已确认但结果未明 | 只核对原任务，保留本机记录。不要重复点击、手动改队列或另发启动命令。 |
+
+[返回 README](../README.md) · [执行器与任务计时](executor-prompt.md)

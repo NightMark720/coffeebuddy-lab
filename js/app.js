@@ -4,6 +4,9 @@
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const NS = "http://www.w3.org/2000/svg";
+const escapeHTML = (value) => String(value).replace(/[&<>"']/g, (character) => ({
+  "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+})[character]);
 
 let currentDrink = DRINKS[0];
 let currentIndex = 0;
@@ -23,16 +26,16 @@ function closeMachineMenu(returnFocus = false) {
 
 function renderMachineMenu() {
   $("#machine-name").textContent = MACHINE.name;
-  $("#machine-status").textContent = `${MACHINE.online ? "在线" : "离线"} · 锅炉 ${MACHINE.boiler.current}°C`;
+  $("#machine-status").textContent = MACHINE.id === "auto" ? "冲煮前核对设备" : `${MACHINE.online ? "在线" : "离线"} · 锅炉 ${MACHINE.boiler.current}°C`;
   $("#machine-dot").classList.toggle("off", !MACHINE.online);
   $("#machine-options").innerHTML = MACHINES.map((m) => `
     <button class="machine-option" type="button" role="menuitemradio" aria-checked="${m.id === MACHINE.id}" data-id="${m.id}">
       <span class="option-dot ${m.online ? "online" : ""}"></span>
-      <span>${m.name}</span>
+      <span data-i18n-ignore>${escapeHTML(m.name)}</span>
       <span class="option-state">${m.id === MACHINE.id ? "当前" : (m.online ? "在线" : "离线")}</span>
     </button>`).join("");
   $$(".machine-option").forEach((btn) => btn.addEventListener("click", () => {
-    if (realJob) return;
+    if (realJob || confirmResolve) return;
     const next = MACHINES.find((m) => m.id === btn.dataset.id);
     if (!next) return;
     MACHINE = next;
@@ -92,8 +95,6 @@ function smoothPath(pts) {
 }
 
 /* ============ 选豆状态与迷你豆仓 ============ */
-const DRINK_BEAN_KEY = "coffeelab_drink_beans_v1";
-const BEAN_COUNT_KEY = "coffeelab_beancounts_v1";
 const OPEN_BEAN_IMAGES = {
   qinglan: "assets/bean_qinglan_open.webp",
   maninte: "assets/bean_maninte_open.webp",
@@ -106,30 +107,33 @@ const OPEN_BEAN_IMAGES = {
   fuji: "assets/bean_fuji_open.webp",
 };
 let miniVaultTimer = null;
+let packCloseTimer;
 
-function readBeanStore(key) {
+async function saveLibraryItem(collection, key, value) {
   try {
-    const value = JSON.parse(localStorage.getItem(key) || "{}");
-    return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+    await PersonalLibrary.save(collection, key, value);
+    return true;
   } catch {
-    return {};
+    showToast("个人库写入失败，请重试。");
+    return false;
   }
 }
 
-function writeBeanStore(key, value) {
-  try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* 隐私模式下仅本次有效 */ }
-}
-
 function availableBeans() {
-  return BEANS.filter((b) => !getDeletedBeans().has(b.id));
+  const hidden = PersonalLibrary.all("hiddenBeans");
+  return BEANS.filter((bean) => hidden[bean.id] !== true);
 }
 
 function currentBean() {
   return beanOf(currentDrink.bean) || availableBeans()[0] || BEANS[0];
 }
 
+function beanNameForLanguage(bean) {
+  return bean.personal ? bean.name : [bean.name, I18N.t(bean.name, "en")];
+}
+
 function applySavedBeanSelections() {
-  const saved = readBeanStore(DRINK_BEAN_KEY);
+  const saved = PersonalLibrary.all("beanSelections");
   const available = availableBeans();
   DRINKS.forEach((drink) => {
     const candidate = saved[drink.key] || drink.bean;
@@ -138,45 +142,58 @@ function applySavedBeanSelections() {
   });
 }
 
-function selectCurrentBean(beanId) {
+async function selectCurrentBean(beanId) {
   const bean = availableBeans().find((b) => b.id === beanId);
   if (!bean) return;
-  currentDrink.bean = bean.id;
-  const saved = readBeanStore(DRINK_BEAN_KEY);
-  saved[currentDrink.key] = bean.id;
-  writeBeanStore(DRINK_BEAN_KEY, saved);
-  renderCurrentBean();
+  const drink = currentDrink;
+  if (!await saveLibraryItem("beanSelections", drink.key, bean.id)) return;
+  drink.bean = bean.id;
+  if (drink !== currentDrink) return;
+  renderCurrentBean(true);
   if ($("#spread").classList.contains("open")) {
-    $("#sp-drink-bean").innerHTML = `咖啡豆 <b>${bean.name}</b> · ${bean.origin} · ${bean.roast}`;
+    renderRecipeBean(bean);
   }
   closeMiniBeanVault(true);
 }
 
-function renderCurrentBean() {
+function renderCurrentBean(justPicked = false) {
   const bean = currentBean();
   if (!bean) return;
   $("#db-pack-closed").src = `${bean.packageImage}?v=20261127`;
-  const openImage = OPEN_BEAN_IMAGES[bean.id];
-  $(".db-pack").classList.toggle("has-open", !!openImage);
+  const openImage = bean.personal ? bean.openImage : OPEN_BEAN_IMAGES[bean.id];
+  $(".db-pack .pack-art")?.remove();
+  if (bean.personal) $(".db-pack").insertAdjacentHTML("beforeend", BeanPack.art(bean, "overlay"));
+  const pack = $(".db-pack");
+  pack.style.setProperty("--bag-filter", bean.personal ? BeanPack.colors(bean.flavors, bean.appearance?.package).filter : "none");
+  pack.classList.toggle("has-open", !!openImage);
+  clearTimeout(packCloseTimer);
+  pack.classList.toggle("just-picked", justPicked && bean.personal);
+  if (justPicked && bean.personal) packCloseTimer = setTimeout(() => pack.classList.remove("just-picked"), 650);
   const open = $("#db-pack-open");
   open.hidden = !openImage;
   if (openImage) open.src = `${openImage}?v=20261127`;
   else open.removeAttribute("src");
-  $("#db-name").textContent = bean.name;
-  $("#drink-bean-trigger").setAttribute("aria-label", `选择当前饮品使用的咖啡豆，当前为${bean.name}`);
+  const fields = { bean: beanNameForLanguage(bean) };
+  I18N.text($("#db-name"), "{bean}", fields);
+  I18N.attribute($("#drink-bean-trigger"), "aria-label", "选择当前饮品使用的咖啡豆，当前为{bean}", fields);
 }
 
 function beanBrewed(bean) {
-  const counts = readBeanStore(BEAN_COUNT_KEY);
-  return typeof counts[bean.id] === "number" ? counts[bean.id] : bean.brewed;
+  return PersonalLibrary.all("beanCounts")[bean.id] ?? 0;
 }
 
-function recordBeanBrew(drink) {
+async function recordBeanBrew(drink, elapsed) {
   const bean = beanOf(drink.bean);
   if (!bean) return;
-  const counts = readBeanStore(BEAN_COUNT_KEY);
-  counts[bean.id] = beanBrewed(bean) + 1;
-  writeBeanStore(BEAN_COUNT_KEY, counts);
+  try {
+    await PersonalLibrary.recordBrew({
+      drink: drink.key, bean: bean.id, name: drink.name, cn: drink.cn, at: Date.now(),
+      recipe: drink.params, elapsed,
+    }, bean);
+  } catch {
+    showToast("个人库写入失败，冲煮记录未保存。");
+  }
+  renderRecent();
   if ($("#view-beans").classList.contains("active")) renderBeans();
 }
 
@@ -184,8 +201,8 @@ function renderMiniBeanVault() {
   const beans = availableBeans();
   $("#mbv-list").innerHTML = beans.length ? beans.map((bean) => `
     <button class="mbv-item" type="button" data-id="${bean.id}" aria-pressed="${bean.id === currentDrink.bean}">
-      <img src="${bean.packageImage}?v=20261127" alt="${bean.name}">
-      <span class="mbv-name">${bean.name}</span>
+      ${bean.personal ? BeanPack.art(bean, "picker") : `<img src="${bean.packageImage}?v=20261127" alt="">`}
+      <span class="mbv-name"${bean.personal ? " data-i18n-ignore" : ""}>${escapeHTML(bean.name)}</span>
       <span class="mbv-count">冲煮 ${beanBrewed(bean)} 次</span>
     </button>`).join("") : `<span class="mbv-empty">暂无可选咖啡豆</span>`;
   $$(".mbv-item").forEach((button) => button.addEventListener("click", () => selectCurrentBean(button.dataset.id)));
@@ -244,10 +261,17 @@ document.addEventListener("keydown", (event) => {
 /* ============ 饮品卡 ============ */
 function renderThumbs() {
   $("#thumbs").innerHTML = DRINKS.map((d, i) => `
-    <button class="thumb ${i === currentIndex ? "active" : ""}" data-i="${i}" title="${d.name}">
-      <img src="${d.cover}" alt="${d.name}">
+    <button class="thumb ${i === currentIndex ? "active" : ""}" data-i="${i}" title="${escapeHTML(d.name)}" data-i18n-ignore>
+      <img src="${d.cover}" alt="${escapeHTML(d.name)}">
     </button>`).join("");
-  $$(".thumb").forEach((t) => t.addEventListener("click", () => switchDrink(+t.dataset.i)));
+  $$(".thumb").forEach((button, index) => {
+    const drink = DRINKS[index];
+    if (drink.appearance || PersonalLibrary.all("cardAppearances")[drink.key]) {
+      const appearance = resolveCardAppearance(drink);
+      if (appearance) renderStickerThumb(button, drink, appearance);
+    }
+    button.addEventListener("click", () => switchDrink(index));
+  });
 }
 
 function specLine(p) {
@@ -287,12 +311,10 @@ function applyFrontLayers() {
   const front = $("#card-front");
   front.style.setProperty("--label-bottom", (layer?.labelBottom || 9.5) + "%");
   $("#magnet").hidden = !layer;
+  positionCardStickers($("#magnet"), appearance);
   $("#cover-img").style.display = layer ? "none" : "";
   if (layer) {
-    const box = layer.block || { left: 7, right: 7, top: 46, bottom: 5 };
-    for (const side of ["left", "right", "top", "bottom"]) {
-      front.style.setProperty(`--block-${side}`, box[side] + "%");
-    }
+    applyCardBlock(front, currentDrink);
     const cupUrl = new URL(layer.cup, document.baseURI).href;
     const scatterUrl = new URL(layer.scatter, document.baseURI).href;
     $("#m-cup").src = cupUrl;
@@ -323,11 +345,18 @@ function renderCaption() {
   const p = currentDrink.params;
   const appearance = resolveCardAppearance(currentDrink);
   const yieldTotal = p.water ? p.yield + p.water.vol : p.yield;
-  $("#cl-name").innerHTML = `${currentDrink.name}<span>${currentDrink.cn}</span>`;
+  renderCardName($("#cl-name"), currentDrink);
   $("#cl-spec").textContent = `${yieldTotal}ml`;
   $("#card3d").style.setProperty("--label", appearance?.paper.label || LABEL_DARK[currentDrink.key] || "#ffffff");
   document.documentElement.style.setProperty("--accent", currentDrink.accent);
   renderCurrentBean();
+}
+
+function renderCardName(element, drink) {
+  I18N.text(element, "{drink}", { drink: drink.name });
+  const kind = document.createElement("span");
+  I18N.text(kind, "{kind}", { kind: [drink.cn, drink.key.startsWith("custom-") ? "Custom" : ""] });
+  element.append(kind);
 }
 
 /* ---- 展开内页 ---- */
@@ -354,15 +383,23 @@ function renderCurve(svg, stages, { w = 320, h = 200, pad = 14 } = {}) {
     <text x="${w - pad}" y="${h - 2}" font-size="7" fill="#171713" text-anchor="end">PRESSURE PROFILE</text>`;
 }
 
+function renderRecipeBean(bean) {
+  const personal = bean.personal ? " data-i18n-ignore" : "";
+  $("#sp-drink-bean").innerHTML = `咖啡豆 <b${personal}>${escapeHTML(bean.name)}</b> · <span${personal}>${escapeHTML(bean.origin)}</span> · <span${personal}>${escapeHTML(bean.roast)}</span>`;
+}
+
 function openSpread() {
+  if (!realJob) void brewRequest("warmup", {}).catch(() => {});
   closeMiniBeanVault();
   $("#stage").classList.add("is-spread");
   $("#drink-bean-trigger").tabIndex = -1;
   const p = currentDrink.params;
   const bean = beanOf(currentDrink.bean);
   $("#sp-drink-name").textContent = currentDrink.name;
-  $("#sp-drink-cn").textContent = `${currentDrink.cn} _`;
-  $("#sp-drink-bean").innerHTML = `咖啡豆 <b>${bean.name}</b> · ${bean.origin} · ${bean.roast}`;
+  I18N.text($("#sp-drink-cn"), "{kind}", {
+    kind: [`${currentDrink.cn} _`, currentDrink.key.startsWith("custom-") ? "Custom _" : ""],
+  });
+  renderRecipeBean(bean);
   $("#btn-customize-card").hidden = !supportsCardCustomization(currentDrink);
 
   if (p.stages) renderCurve($("#curve-svg"), p.stages);
@@ -424,7 +461,6 @@ $("#btn-brew-sim").addEventListener("click", () => startBrew(currentDrink));
 
 /* ============ 冲煮动效（模拟） ============ */
 let brewTimer = null;
-let pollTimer = null;
 
 function brewStepsOf(drink) {
   const p = drink.params;
@@ -447,13 +483,24 @@ function brewStepsOf(drink) {
   return steps;
 }
 
+function renderBrewHeading(drink) {
+  I18N.text($("#brew-title"), "{drink}{kind}", {
+    drink: drink.name,
+    kind: [` · ${drink.cn}`, drink.key.startsWith("custom-") ? " · Custom" : ""],
+  });
+  I18N.text($("#brew-bean"), "当前豆子 · {bean}", { bean: beanNameForLanguage(beanOf(drink.bean)) });
+}
+
 function startBrew(drink) {
+  if (realJob) return resumeBrew();
+  $("#bm-temp-label").textContent = "温度";
+  $("#bm-clock").textContent = "时间";
+  $("#bm-progress").hidden = true;
   const p = drink.params;
   const steps = brewStepsOf(drink);
   const total = steps.reduce((a, s) => a + s.dur, 0);
   const overlay = $("#brew-overlay");
-  $("#brew-title").textContent = `${drink.name} · ${drink.cn}`;
-  $("#brew-bean").textContent = `当前豆子 · ${beanOf(drink.bean).name}`;
+  renderBrewHeading(drink);
   $("#brew-tag").textContent = "模拟数据";
   $("#btn-brew-cancel").textContent = "取消";
   $("#brew-bar").style.width = "0";
@@ -529,17 +576,13 @@ function startBrew(drink) {
 
 $("#btn-brew-cancel").addEventListener("click", () => {
   clearInterval(brewTimer);
-  if (realJob) {
-    // 真机任务已下发，遮罩只退到后台，轮询继续
-    $("#brew-overlay").classList.remove("open", "brewing");
-    return;
-  }
+  $("#brew-resume").hidden = !realJob;
   $("#brew-overlay").classList.remove("open", "brewing");
   $("#brew-overlay").setAttribute("aria-hidden", "true");
 });
 
 /* ============ 真机冲煮（经桥接队列） ============ */
-let realJob = null; // {id, drink, timer}
+let realJob = null;
 
 const RECIPE_KEY_MAP = { coldbrew: "cold_brew" };
 
@@ -585,24 +628,80 @@ let confirmResolve = null;
 let confirmReturnFocus = null;
 let toastTimer = null;
 
+const brewErrors = {
+  no_device: "CoffeeBuddy 账号未绑定咖啡机",
+  select_device: "已绑定多台机器，请在本机设置 COFFEEBUDDY_DEVICE_ID 后重启 Lab",
+  busy: "机器忙 —— 已有进行中的冲煮任务", expired: "方案已过期，请重新确认",
+  recipe: "配方不可用，请检查参数", rejected: "配方不可用，请检查参数", not_ready: "设备未就绪",
+  rate_limited: "请求过于频繁，请稍后再试",
+};
+const brewRequest = (action, body, timeout = 30000) => fetch("/api/brew/" + action, {
+  method: "POST", signal: AbortSignal.timeout(timeout), headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+}).then(response => response.json());
+
+function discardPreview(token) {
+  if (token) void brewRequest("cancel", { token }).catch(() => {});
+}
+
+function localizedSummary(summary) {
+  return summary.replace(/; /g, "\n")
+    .replace(/Grind: ([\d.]+) g, level (\d+)/gi, "研磨 $1 g · 刻度 $2")
+    .replace(/Espresso: water input ([\d.]+) ml, (\d+) stages?/gi, "浓缩进水 $1 ml · $2 段萃取")
+    .replace(/Eject grounds/gi, "排渣");
+}
+
 function askRealConfirm(drink) {
   confirmReturnFocus = document.activeElement;
-  $("#confirm-text").textContent = `即将在「${MACHINE.name}」上冲煮 ${drink.name}（${drink.cn}）。\n请确认杯子已放在出液口下方。\n\n确认后任务进入队列，请在当前聊天发送「开始」执行。`;
-  $("#confirm-overlay").classList.add("open");
-  $("#confirm-overlay").setAttribute("aria-hidden", "false");
-  return new Promise((resolve) => {
+  const button = $("#confirm-accept"), overlay = $("#confirm-overlay");
+  button.disabled = true;
+  I18N.text($("#confirm-text"), "正在核对机器和配方…");
+  overlay.inert = false;
+  overlay.classList.add("open");
+  overlay.setAttribute("aria-hidden", "false");
+  const choice = new Promise(resolve => {
     confirmResolve = resolve;
     $("#confirm-cancel").focus();
   });
+  const dialog = confirmResolve;
+  const fail = message => {
+    if (dialog !== confirmResolve) return;
+    button.disabled = true;
+    I18N.text($("#confirm-text"), message);
+  };
+  brewRequest("prepare", {
+    deviceId: MACHINE.id, drinkKey: drink.key, name: drink.name, cn: drink.cn,
+    recipeKey: drink.key.startsWith("custom-") ? null : RECIPE_KEY_MAP[drink.key] || drink.key,
+    recipe: drink.key.startsWith("custom-") ? customRecipeFromParams(drink.params) : null,
+  }).then(data => {
+    if (dialog !== confirmResolve) return discardPreview(data.token);
+    if (!data.ok || !data.token || !data.machine || !data.summary) {
+      return fail(brewErrors[data.error] || "无法获取方案，请检查 CoffeeBuddy 连接");
+    }
+    const ms = data.expiresAt * 1000 - Date.now();
+    if (!(ms > 0)) return fail(brewErrors.expired);
+    dialog.token = data.token;
+    dialog.timer = setTimeout(() => fail(brewErrors.expired), ms);
+    const summary = String(data.summary);
+    I18N.text($("#confirm-text"), "{machine} · {drink}\n\n{summary}\n\n请将杯子放在出液口下方。确认后立即启动本杯。", {
+      machine: data.machine, drink: drink.name, summary: [localizedSummary(summary), summary.replace(/; /g, "\n")],
+    });
+    button.disabled = false;
+  }).catch(() => fail("无法获取方案，请检查 CoffeeBuddy 连接"));
+  return choice;
 }
 
 function settleRealConfirm(value) {
-  if (!confirmResolve) return;
+  if (!confirmResolve || (value && $("#confirm-accept").disabled)) return;
   const resolve = confirmResolve;
   confirmResolve = null;
+  clearTimeout(resolve.timer);
+  $("#confirm-accept").disabled = true;
+  $("#confirm-overlay").inert = true;
   $("#confirm-overlay").classList.remove("open");
   $("#confirm-overlay").setAttribute("aria-hidden", "true");
-  resolve(value);
+  if (!value) discardPreview(resolve.token);
+  resolve(value ? resolve.token : null);
   confirmReturnFocus?.focus();
 }
 
@@ -615,6 +714,7 @@ $("#confirm-overlay").addEventListener("keydown", (e) => {
   if (e.key === "Escape") { e.preventDefault(); settleRealConfirm(false); }
   if (e.key === "Tab") {
     const items = [$("#confirm-cancel"), $("#confirm-accept")];
+    if (items[1].disabled) { e.preventDefault(); items[0].focus(); return; }
     const at = items.indexOf(document.activeElement);
     if (e.shiftKey && at === 0) { e.preventDefault(); items[1].focus(); }
     else if (!e.shiftKey && at === 1) { e.preventDefault(); items[0].focus(); }
@@ -630,152 +730,160 @@ function showToast(message) {
 }
 
 async function brewReal(drink) {
-  const ok = await askRealConfirm(drink);
-  if (!ok) return;
+  if (realJob) return resumeBrew();
+  if (confirmResolve) return;
+  const token = await askRealConfirm(drink);
+  if (!token) return;
+  const job = { id: crypto.randomUUID(), drink, confirmed: Date.now() / 1000 };
+  realJob = job;
   closeSpread(true);
-
-  let jobId;
-  try {
-    const res = await fetch("/api/brew", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        id: crypto.randomUUID(),
-        drinkKey: drink.key,
-        name: drink.name,
-        cn: drink.cn,
-        recipeKey: RECIPE_KEY_MAP[drink.key] || drink.key,
-        recipe: customRecipeFromParams(drink.params),
-        beanId: drink.bean,
-        beanName: beanOf(drink.bean).name,
-        deviceId: MACHINE.id,
-      }),
-    });
-    const data = await res.json();
-    if (!data.ok) {
-      showToast(data.error === "busy" ? "机器忙 —— 已有进行中的冲煮任务" : "提交失败：" + (data.error || ""));
-      return;
-    }
-    jobId = data.id;
-  } catch {
-    showToast("桥接服务未启动 —— 请在项目目录运行 npm run dev");
-    return;
-  }
-
-  openRealOverlay(drink, jobId);
-}
-
-function openRealOverlay(drink, jobId) {
-  realJob = { id: jobId, drink, started: Date.now(), deviceId: MACHINE.id };
   $("#machine-trigger").disabled = true;
   $("#machine-trigger").title = "当前冲煮完成后可切换机器";
   closeMachineMenu();
-  $("#brew-title").textContent = `${drink.name} · ${drink.cn}`;
-  $("#brew-bean").textContent = `当前豆子 · ${beanOf(drink.bean).name}`;
-  $("#brew-tag").textContent = "真机 · 待开始";
-  $("#brew-bar").style.width = "0";
-  $("#bm-step").textContent = "请在当前聊天发送「开始」执行";
-  $("#bm-temp").textContent = "—";
-  $("#bm-time").textContent = "00:00";
-  $("#cup-fill").style.opacity = "0";
-
-  // 预渲染完整曲线（真机数据回传前静态展示）
-  renderBrewCurve(drink, 0);
-
-  const overlay = $("#brew-overlay");
-  overlay.classList.add("open", "brewing");
-  overlay.setAttribute("aria-hidden", "false");
+  renderBrewHeading(drink);
   $("#btn-brew-cancel").textContent = "后台运行";
+  updateRealOverlay(job, { state: "sending" });
+  resumeBrew();
 
-  pollReal(jobId);
+  try {
+    const data = await brewRequest("confirm", {
+      id: job.id, token, confirmedAt: job.confirmed, cupPlaced: true, start: true,
+    }, 8000);
+    if (!data.ok) {
+      releaseJob();
+      $("#btn-brew-cancel").click();
+      showToast(brewErrors[data.error] || "确认失败，请重新核对方案");
+      return;
+    }
+  } catch {
+    // 响应丢失时只按原 ID 查询，绝不重新提交。
+    updateRealOverlay(job, { state: "unknown" });
+  }
+  pollReal(job);
 }
 
-function renderBrewCurve(drink, progress) {
-  const svg = $("#brew-curve");
-  const p = drink.params;
-  const W = 640, H = 300, PAD = 30;
-  if (!p.stages) {
-    svg.innerHTML = `<text x="${W / 2}" y="${H / 2}" font-size="14" fill="#a0a0a0" text-anchor="middle" letter-spacing="4">COLD BREW</text>`;
-    return;
-  }
-  const n = p.stages.length;
-  const pts = p.stages.map((s, i) => ({
-    x: PAD + (i * (W - PAD * 2)) / Math.max(1, n - 1),
-    y: H - PAD - (s.p / 12) * (H - PAD * 2),
-  }));
-  const path = smoothPath(pts);
-  const probe = document.createElementNS(NS, "path");
-  probe.setAttribute("d", path);
-  const len = probe.getTotalLength();
-  const off = len * (1 - Math.min(1, progress));
-  const dot = probe.getPointAtLength(len * Math.min(1, progress));
-  svg.innerHTML = `
-    ${[3, 6, 9, 12].map((v) => {
-      const y = H - PAD - (v / 12) * (H - PAD * 2);
-      return `<line x1="${PAD}" y1="${y}" x2="${W - PAD}" y2="${y}" stroke="#eee9e1" stroke-width="1"/>
-              <text x="${PAD - 8}" y="${y + 4}" font-size="11" fill="#c4bcb0" text-anchor="end">${v}</text>`;
-    }).join("")}
-    <path d="${path}" fill="none" stroke="#d8d0c2" stroke-width="2"/>
-    <path d="${path}" fill="none" stroke="${drink.accent}" stroke-width="3" stroke-linecap="round"
-      stroke-dasharray="${len}" stroke-dashoffset="${off}"/>
-    <circle cx="${dot.x}" cy="${dot.y}" r="5" fill="#fff" stroke="#111" stroke-width="2"/>
-    <text x="${W - PAD}" y="${H - 8}" font-size="10" fill="#c4bcb0" text-anchor="end">bar</text>`;
+function resumeBrew() {
+  $("#brew-resume").hidden = true;
+  $("#brew-overlay").classList.add("open", "brewing");
+  $("#brew-overlay").setAttribute("aria-hidden", "false");
+}
+$("#brew-resume").addEventListener("click", resumeBrew);
+
+function releaseJob() {
+  realJob = null;
+  $("#brew-resume").hidden = true;
+  $("#machine-trigger").disabled = false;
+  $("#machine-trigger").title = "";
 }
 
-function updateRealOverlay(drink, s) {
-  const tag = $("#brew-tag"), step = $("#bm-step");
-  if (s.state === "queued") { tag.textContent = "真机 · 待开始"; step.textContent = "请在当前聊天发送「开始」执行"; }
-  else if (s.state === "claimed") { tag.textContent = "真机 · 已接单"; step.textContent = "已接单 · 连接机器"; }
-  else if (s.state === "preparing") { tag.textContent = "真机"; step.textContent = s.detail || "预备冲煮方案"; }
-  else if (s.state === "brewing") {
-    tag.textContent = "真机执行中";
-    step.textContent = s.step || "冲煮中";
-    if (s.temp) $("#bm-temp").textContent = Number(s.temp).toFixed(1) + "°C";
-    if (s.detail) step.textContent += ` · ${s.detail}`;
+const brewPhases = {
+  sending: "正在确认本杯", queued: "等待接单", claimed: "已接单 · 连接机器",
+  preparing: "预备冲煮方案", prepared: "正在核对机器状态", starting: "正在提交启动请求",
+  submitted: "启动请求已提交，等待机器接收", preheating: "锅炉预热中", brewing: "冲煮中",
+  cleaning: "清洁中", awaiting_completion: "等待完成确认",
+  uncertain: "启动结果未明，请勿重复冲泡", unknown: "入队结果未知，请核对队列", done: "完成",
+  unconfirmed: "未确认出杯", aborted: "已中止", stopped: "已中止", cancelled: "已中止", error: "错误", failed: "错误",
+};
+const brewActions = {
+  grind_beans: "研磨中", pre_infusion: "预浸中", brew_espresso: "萃取中",
+  steam_preheat: "蒸汽准备中", steaming: "蒸汽阶段", make_milk_foam: "打奶泡中", dispense_hot_water: "注热水中", eject_grounds: "排渣中",
+  cold_brew: "冷萃中", preheating: "锅炉预热中",
+};
+
+function updateRealOverlay(job, s, disconnected = false) {
+  const now = Date.now() / 1000;
+  const t = s.timeline || {};
+  const action = s.action || s.progress?.action;
+  const step = action === "steaming" && job.drink.params.milk
+    ? "奶泡 · 蒸汽阶段" : brewActions[action] || s.step;
+  let state = s.state;
+  if (state === "done" && (s.status !== "completed" || s.device_ack_status !== "completed")) state = "uncertain";
+  if (state === "brewing" && /预热|加热/.test(step)) state = "preheating";
+  if (state === "brewing" && ["方案已下发", "启动请求已提交，等待机器接收"].includes(step)) state = "submitted";
+  const failed = ["error", "failed", "aborted", "cancelled", "stopped", "unconfirmed"].includes(state);
+  const done = state === "done";
+  const working = state === "brewing";
+  const heating = state === "preheating";
+  const steam = working && (action === "steam_preheat" || action === "steaming");
+  const frothing = working && action === "make_milk_foam";
+  const finishing = state === "cleaning" || state === "awaiting_completion";
+  const stale = !done && !failed && (disconnected || state === "uncertain" ||
+    (["starting", "submitted", "preheating", "brewing", "cleaning", "awaiting_completion"].includes(state) && now - s.at > 20));
+  let tag = working || state === "cleaning" ? "真机执行中" : "真机";
+  if (state === "queued") tag = "真机 · 待开始";
+  if (failed) tag = brewPhases[state];
+  if (stale) tag = disconnected ? "正在重新连接" : "回执更新延迟";
+  const label = (failed && (s.detail || s.error)) || (working && step) || brewPhases[state] || "等待机器确认";
+  // 只在步骤变化时更新朗读区。
+  if (job.label !== label) {
+    job.label = label;
+    I18N.text($("#bm-step"), label);
   }
-  if (s.elapsed != null) $("#bm-time").textContent = fmtTime(s.elapsed);
-  if (s.progress != null) {
-    $("#brew-bar").style.width = `${Math.round(s.progress * 100)}%`;
-    $("#cup-fill").style.opacity = Math.min(0.85, s.progress * 1.1);
-    renderBrewCurve(drink, s.progress);
+  I18N.text($("#brew-tag"), tag);
+  I18N.text($("#bm-temp-label"), s.tempSource === "boiler" ? "锅炉温度" : "温度");
+  $("#bm-temp").textContent = !stale && Number.isFinite(s.temp) ? s.temp.toFixed(1) + "°C" : "—";
+  const end = stale || failed || done ? s.at : now;
+  const workStart = t.firstWork ?? (working ? (job.firstWork ??= s.at || now) : job.firstWork);
+  const hasWork = workStart != null && !heating;
+  const start = steam || frothing ? (t.actions?.[action] ?? s.at) :
+    finishing ? (t[state] ?? s.at) : hasWork ? workStart :
+    heating ? (t.preheating ?? (job.heating ??= s.at || now)) : job.confirmed;
+  const duration = Number.isFinite(s.elapsed) && s.elapsed >= 0 ? s.elapsed : null;
+  let elapsed = end - start;
+  if (working && !steam && !frothing && duration != null && s.at != null && t.firstWork != null) {
+    elapsed = duration + Math.max(0, end - s.at);
   }
+  if (done) elapsed = duration;
+  const clock = steam ? "蒸汽用时" : frothing ? "奶泡用时" :
+    state === "cleaning" ? "清洁用时" : state === "awaiting_completion" ? "等待时间" :
+    heating ? "预热用时" : hasWork || done ? "工作用时" : "等待时间";
+  I18N.text($("#bm-clock"), clock);
+  $("#bm-time").textContent = Number.isFinite(elapsed) ? fmtTime(elapsed) : "—";
+
+  // 缺少总进度时只显示已回报的步骤。完成回执前不显示 100%。
+  const hasProgress = working && !stale && Number.isFinite(s.progress) && s.progress >= 0 && s.progress <= 1;
+  const percent = hasProgress ? Math.min(99, Math.round(s.progress * 100)) : 0;
+  $("#bm-progress").hidden = !hasProgress;
+  I18N.text($("#bm-source"), s.progressSource === "machine" ? "机器进度" : "估算进度");
+  $("#bm-percent").textContent = hasProgress ? percent + "%" : "";
+  $("#brew-bar").style.width = (done ? 100 : percent) + "%";
+  if (done) {
+    setTimeout(() => {
+      releaseJob();
+      $("#btn-brew-cancel").click();
+      showDone(job.drink, duration);
+    }, 650);
+  } else if (failed) {
+    resumeBrew();
+    releaseJob();
+    $("#btn-brew-cancel").textContent = "关闭";
+  }
+  return done || failed;
 }
 
-function pollReal(jobId) {
-  clearInterval(pollTimer);
-  pollTimer = setInterval(async () => {
+async function pollReal(job) {
+  let failures = 0, missing = 0;
+  let status = { state: "unknown" };
+  while (realJob === job) {
     try {
-      const r = await fetch("/api/status?id=" + jobId, { cache: "no-store" });
+      const r = await fetch("/api/status?id=" + encodeURIComponent(job.id), {
+        cache: "no-store", signal: AbortSignal.timeout(4000),
+      });
       const data = await r.json();
-      const s = data.status || {};
-      if (!realJob || realJob.id !== jobId) return clearInterval(pollTimer);
-      const drink = realJob.drink;
-      if (s.state === "done") {
-        clearInterval(pollTimer);
-        updateRealOverlay(drink, { ...s, progress: 1 });
-        $("#bm-step").textContent = "完成";
-        window.I18N?.refresh($("#brew-overlay"));
-        setTimeout(() => {
-          $("#brew-overlay").classList.remove("open", "brewing");
-          $("#btn-brew-cancel").textContent = "取消";
-          showDone(drink, s.elapsed ?? drink.params.time);
-          realJob = null;
-          $("#machine-trigger").disabled = false;
-          $("#machine-trigger").title = "";
-        }, 900);
-      } else if (s.state === "error") {
-        clearInterval(pollTimer);
-        $("#bm-step").textContent = "失败：" + (s.detail || s.error || "未知原因");
-        $("#brew-tag").textContent = "错误";
-        $("#btn-brew-cancel").textContent = "关闭";
-        realJob = null;
-        $("#machine-trigger").disabled = false;
-        $("#machine-trigger").title = "";
-      } else {
-        updateRealOverlay(drink, s);
-      }
-    } catch { /* 网络抖动，下一轮再试 */ }
-  }, 1500);
+      if (!r.ok || !data.ok || !data.status?.state) throw Error("Missing status");
+      status = data.status;
+      missing = status.state === "unknown" ? missing + 1 : 0;
+      // 服务可达但原请求一直无记录时，结束本地等待，交由用户核对。
+      if (missing >= 4) status = { state: "error", detail: brewPhases.unknown };
+      failures = 0;
+    } catch {
+      failures++;
+    }
+    if (realJob !== job || updateRealOverlay(job, status, failures > 0)) return;
+    // 本地文件读数与云端查账独立，前一次响应返回后再安排下一次请求。
+    const interval = document.hidden ? 1500 : 400;
+    await new Promise(resolve => setTimeout(resolve, failures ? Math.min(5000, failures * 1000) : interval));
+  }
 }
 
 /* ============ 完成卡 & 分享 ============ */
@@ -787,7 +895,7 @@ function recipeJSON(drink) {
 }
 
 function showDone(drink, elapsed, { record = true } = {}) {
-  if (record) recordBeanBrew(drink);
+  if (record) void recordBeanBrew(drink, elapsed);
   const p = drink.params;
   $("#done-overlay").classList.add("open");
   $("#done-overlay").setAttribute("aria-hidden", "false");
@@ -797,14 +905,19 @@ function showDone(drink, elapsed, { record = true } = {}) {
 
   const water = p.stages ? p.stages.reduce((a, s) => a + s.vol, 0) : p.coldBrew.vol;
   const rows = [
-    ["BEAN 咖啡豆", beanOf(drink.bean).name],
+    ["BEAN 咖啡豆", ""],
     ["DOSE 粉量", `${p.grams} g · 刻度 ${p.grind}`],
     ["PROFILE 压力", p.stages ? p.stages.map((s) => s.p).join(" - ") + " bar" : `${p.coldBrew.vol}ml 冷萃`],
     ["TEMP 水温", `${p.temp} °C`],
-    ["TIME 用时", `${elapsed.toFixed(1)} s`],
-    ["DATE 日期", new Date().toLocaleDateString("zh-CN")],
+    ["TIME 用时", Number.isFinite(elapsed) ? `${elapsed.toFixed(1)} s` : "—"],
+    ["DATE 日期", ""],
   ];
-  $("#done-spec").innerHTML = rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join("");
+  $("#done-spec").innerHTML = rows.map(([k, v]) => `<tr><td>${k}</td><td>${escapeHTML(v)}</td></tr>`).join("");
+  I18N.text($("#done-spec td:nth-child(2)"), "{bean}", { bean: beanNameForLanguage(beanOf(drink.bean)) });
+  const date = new Date();
+  I18N.text($("#done-spec tr:last-child td:last-child"), "{date}", {
+    date: [date.toLocaleDateString("zh-CN"), date.toLocaleDateString("en-US")],
+  });
 
   const qr = $("#done-qr");
   qr.innerHTML = "";
@@ -812,10 +925,6 @@ function showDone(drink, elapsed, { record = true } = {}) {
     if (window.QRCode) new QRCode(qr, { text: recipeJSON(drink), width: 88, height: 88, correctLevel: QRCode.CorrectLevel.M });
   } catch (e) { /* 二维码失败不阻塞完成卡 */ }
 
-  try {
-    if (record) BrewLog.add({ drink: drink.key, bean: drink.bean, name: drink.name, cn: drink.cn, at: Date.now(), recipe: drink.params });
-  } catch (e) { /* 隐私模式下 localStorage 不可用 */ }
-  renderRecent();
   window.I18N?.refresh($("#done-overlay"));
 }
 
@@ -829,9 +938,13 @@ $("#btn-copy-recipe").addEventListener("click", async (e) => {
   setTimeout(() => (e.target.textContent = "复制配方 JSON"), 1500);
 });
 $("#btn-share").addEventListener("click", async () => {
-  const text = `${currentDrink.name} 配方 —— ${specLine(currentDrink.params)}\n\n${recipeJSON(currentDrink)}`;
+  const name = currentDrink.name;
+  const spec = specLine(currentDrink.params);
+  const english = I18N.current === "en";
+  const title = english ? `${name} brew recipe` : `${name} 冲煮配方`;
+  const text = `${title} — ${I18N.t(spec)}\n\n${recipeJSON(currentDrink)}`;
   if (navigator.share) {
-    try { await navigator.share({ title: `${currentDrink.name} 冲煮配方`, text }); } catch {}
+    try { await navigator.share({ title, text }); } catch {}
   } else {
     await navigator.clipboard.writeText(text);
     $("#btn-share").textContent = "已复制 ✓";
@@ -841,101 +954,95 @@ $("#btn-share").addEventListener("click", async () => {
 
 /* ============ 最近冲煮 ============ */
 function renderRecent() {
-  const log = BrewLog.all();
+  const log = Object.values(PersonalLibrary.all("history")).sort((a, b) => b.at - a.at);
   const row = $("#recent-row");
   if (!log.length) {
     row.innerHTML = `<span class="recent-empty">还没有记录 —— 点一张卡片，冲第一杯。</span>`;
     return;
   }
-  row.innerHTML = log.slice(0, 6).map((e) => {
+  row.innerHTML = log.slice(0, 6).map((e, index) => {
     const d = DRINKS.find((x) => x.key === e.drink);
     const t = new Date(e.at);
-    return `<button class="recent-chip" data-key="${e.drink}">
+    return `<button class="recent-chip" data-index="${index}">
       <img src="${d ? d.cover : "assets/cover_espresso.jpg"}" alt="">
-      <span class="rc-name">${e.name}</span>
+      <span class="rc-name" data-i18n-ignore>${escapeHTML(e.name)}</span>
       <span class="rc-time">${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}</span>
     </button>`;
   }).join("");
   $$(".recent-chip").forEach((c) => c.addEventListener("click", () => {
-    const d = DRINKS.find((x) => x.key === c.dataset.key);
-    if (d) showDone(d, d.params.time, { record: false });
+    const entry = log[Number(c.dataset.index)];
+    const drink = DRINKS.find((item) => item.key === entry.drink);
+    if (drink) showDone({
+      ...drink, bean: beanOf(entry.bean) ? entry.bean : drink.bean,
+      name: entry.name, params: entry.recipe || drink.params,
+    }, entry.elapsed, { record: false });
   }));
 }
 
 /* ============ 豆仓 ============ */
 let disposeBeanInteraction = () => {};
-const BEAN_DELETE_KEY = "coffeelab_deleted_beans_v1";
-
-function getDeletedBeans() {
-  try {
-    const value = JSON.parse(localStorage.getItem(BEAN_DELETE_KEY) || "[]");
-    return new Set(Array.isArray(value) ? value : []);
-  } catch {
-    return new Set();
-  }
-}
-
-function deleteBean(id) {
-  const deleted = getDeletedBeans();
-  deleted.add(id);
-  try { localStorage.setItem(BEAN_DELETE_KEY, JSON.stringify([...deleted])); } catch { /* 隐私模式下仅本次删除 */ }
+async function deleteBean(id) {
+  if (!await saveLibraryItem("hiddenBeans", id, true)) return;
+  applySavedBeanSelections();
+  renderCurrentBean();
   renderBeans();
 }
 
-function useFigmaLayout(b) {
-  return b.figmaLayout !== false;
-}
-
-function renderFigmaFooter(b) {
-  const iconsForBean = FLAVOR_ICONS[b.id] || b.flavorIcons;
-  const icons = b.flavors.slice(0, 3).map((f) => `
-    <img src="${iconsForBean[f]}?v=20261127" alt="${f}" title="${f}">`).join("");
+function renderPassportFooter(b) {
+  // 护照展示实际风味，包装上的装饰替换只影响袋面。
+  const notes = b.personal ? BeanPack.flavorNotes(b.flavors)
+    : b.flavors.map(name => ({ name, src: (FLAVOR_ICONS[b.id] || b.flavorIcons)?.[name] }));
+  const icons = notes.filter(note => note.src).slice(0, 3).map(({ name, src }) => `
+    <img src="${src}?v=20261127" alt="${escapeHTML(name)}" title="${escapeHTML(name)}">`).join("");
+  const flavors = escapeHTML(b.flavors.join(" · "));
   return `
     <div class="bs-flavor-row">
-      <div class="bs-flavor-icons">${icons}</div>
+      <div class="bs-flavor-icons"${b.personal ? ` title="${flavors}"` : ""}>
+        ${icons || `<span data-i18n-ignore>${flavors}</span>`}
+      </div>
       <span class="bs-brewed">冲煮 ${beanBrewed(b)} 次</span>
     </div>
     <div class="bs-passport-row">
       <span class="bs-passport">COFFEE<br>PASSPORT</span>
-      <button class="bs-delete bs-delete-icon" type="button" tabindex="-1" aria-label="删除${b.name}">
+      <button class="bs-delete bs-delete-icon" type="button" tabindex="-1" aria-label="删除${escapeHTML(b.name)}">
         <img src="assets/layer/bean.png" alt=""><i aria-hidden="true"></i>
       </button>
     </div>`;
 }
 
 function renderPackagedBean(b) {
+  const personal = b.personal ? " data-i18n-ignore" : "";
+  const name = b.personal ? ` data-i18n-ignore title="${escapeHTML(b.name)}"` : "";
   return `
-    <article class="bean-card bean-package-card" data-bean="${b.id}">
+    <article class="bean-card bean-package-card${b.personal ? " personal-bean-card" : ""}" data-bean="${b.id}">
       <div class="bean-stage">
         <button class="bean-package" type="button" aria-expanded="false"
-          aria-controls="bean-stamp-${b.id}" aria-label="查看${b.name}咖啡豆详细信息">
-          <img src="${b.packageImage}?v=20261127" alt="${b.name}手绘咖啡包装" width="952" height="1400"
-            loading="lazy" decoding="async" draggable="false">
+          aria-controls="bean-stamp-${b.id}" aria-label="查看${escapeHTML(b.name)}咖啡豆详细信息">
+          ${b.personal ? BeanPack.art(b) : `<img src="${b.packageImage}?v=20261127" alt="" width="952" height="1400"
+            loading="lazy" decoding="async" draggable="false">`}
         </button>
-        <aside class="bean-stamp${useFigmaLayout(b) ? " bean-stamp--figma" : ""}" id="bean-stamp-${b.id}" aria-hidden="true"
+        <aside class="bean-stamp bean-stamp--figma" id="bean-stamp-${b.id}" aria-hidden="true"
           style="--stamp-bg:${b.stampBg};--stamp-text:#FFFFFF;--stamp-soft:#FFFFFF">
-          <div class="bs-tab"><strong>${b.name}</strong><small>${b.nameEn}</small></div>
-          <div class="bs-peek" aria-hidden="true"><span>${b.origin}</span><p>${b.flavors.join(" · ")}</p></div>
+          <div class="bs-tab"><strong${personal}>${escapeHTML(b.name)}</strong><small>${b.nameEn}</small></div>
+          <div class="bs-peek" aria-hidden="true"${personal}><span>${escapeHTML(b.origin)}</span><p>${escapeHTML(b.flavors.join(" · "))}</p></div>
           <div class="bs-full">
             <div class="bs-heading">
-              <div>${useFigmaLayout(b) ? "" : "<span>COFFEE PASSPORT</span>"}<h3>${b.figmaNameLines ? b.figmaNameLines.join("<br>") : b.name}</h3></div>
-              <button class="bs-close" type="button" tabindex="-1" aria-label="关闭${b.name}介绍">
+              <div><h3${name}>${b.figmaNameLines ? b.figmaNameLines.join("<br>") : escapeHTML(b.name)}</h3></div>
+              ${b.personal ? `<button type="button" class="bs-edit" tabindex="-1" aria-label="编辑包装" title="编辑包装">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 16-1 5 5-1L21 7l-4-4zM14 6l4 4"/></svg>
+              </button>` : ""}
+              <button class="bs-close" type="button" tabindex="-1" aria-label="关闭${escapeHTML(b.name)}介绍">
                 <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg>
               </button>
             </div>
-            <p class="bs-origin">${b.origin}</p>
+            <p class="bs-origin"${personal}${b.personal ? ` title="${escapeHTML(b.origin)}"` : ""}>${escapeHTML(b.origin)}</p>
             <dl class="bs-spec">
-              <div><dt>处理法</dt><dd>${b.process}</dd></div>
-              <div><dt>烘焙度</dt><dd>${b.roast}</dd></div>
-              <div><dt>海拔</dt><dd>${b.altitude}</dd></div>
-              <div><dt>豆种</dt><dd>${b.variety}</dd></div>
+              <div><dt>处理法</dt><dd${personal}>${escapeHTML(b.process)}</dd></div>
+              <div><dt>烘焙度</dt><dd${personal}>${escapeHTML(b.roast)}</dd></div>
+              <div><dt>海拔</dt><dd${personal}>${escapeHTML(b.altitude)}</dd></div>
+              <div><dt>豆种</dt><dd${personal}>${escapeHTML(b.variety)}</dd></div>
             </dl>
-            ${useFigmaLayout(b) ? "" : `<div class="bs-flavors">${b.flavors.map((f) => `<span>${f}</span>`).join("")}</div>`}
-            ${useFigmaLayout(b) ? renderFigmaFooter(b) : `
-              <div class="bs-bottom">
-                <div class="bs-meta"><span>已冲煮 ${b.brewed} 次</span><span>最近 ${b.last}</span></div>
-                <button class="bs-delete" type="button" tabindex="-1" aria-label="删除${b.name}">删除豆子</button>
-              </div>`}
+            ${renderPassportFooter(b)}
           </div>
         </aside>
       </div>
@@ -948,8 +1055,10 @@ function bindPackagedBean(card) {
   const closeButton = card.querySelector(".bs-close");
   const deleteButton = card.querySelector(".bs-delete");
   const deleteButtonContent = deleteButton.innerHTML;
-  const iconDelete = deleteButton.classList.contains("bs-delete-icon");
-  const beanName = card.querySelector(".bs-heading h3").textContent;
+  const fields = { bean: beanNameForLanguage(beanOf(card.dataset.bean)) };
+  I18N.attribute(trigger, "aria-label", "查看{bean}咖啡豆详细信息", fields);
+  I18N.attribute(closeButton, "aria-label", "关闭{bean}介绍", fields);
+  I18N.attribute(deleteButton, "aria-label", "删除{bean}", fields);
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   let isOpen = false;
   let activeAnimation = null;
@@ -960,13 +1069,15 @@ function bindPackagedBean(card) {
     stamp.setAttribute("aria-hidden", String(!open));
     closeButton.tabIndex = open ? 0 : -1;
     deleteButton.tabIndex = open ? 0 : -1;
+    const edit = card.querySelector(".bs-edit");
+    if (edit) edit.tabIndex = open ? 0 : -1;
   }
 
   function resetDelete() {
     clearTimeout(deleteTimer);
     deleteButton.dataset.armed = "false";
-    deleteButton.innerHTML = iconDelete ? deleteButtonContent : "删除豆子";
-    deleteButton.setAttribute("aria-label", `删除${beanName}`);
+    deleteButton.innerHTML = deleteButtonContent;
+    I18N.attribute(deleteButton, "aria-label", "删除{bean}", fields);
   }
 
   function finish(open) {
@@ -982,8 +1093,8 @@ function bindPackagedBean(card) {
   function onDelete() {
     if (deleteButton.dataset.armed !== "true") {
       deleteButton.dataset.armed = "true";
-      deleteButton.innerHTML = iconDelete ? '<span class="bs-delete-confirm">确认</span>' : "确认删除";
-      deleteButton.setAttribute("aria-label", `再次点击确认删除${beanName}`);
+      deleteButton.innerHTML = '<span class="bs-delete-confirm">确认</span>';
+      I18N.attribute(deleteButton, "aria-label", "再次点击确认删除{bean}", fields);
       deleteTimer = setTimeout(resetDelete, 4000);
       return;
     }
@@ -1033,7 +1144,7 @@ function bindPackagedBean(card) {
   }
 
   function onOutside(event) {
-    if (isOpen && !card.contains(event.target)) toggle(false);
+    if (isOpen && !card.contains(event.target) && !$("#personal-bean-dialog").open) toggle(false);
   }
 
   function onKeydown(event) {
@@ -1059,7 +1170,7 @@ function bindPackagedBean(card) {
 
 function renderBeans() {
   disposeBeanInteraction();
-  const visibleBeans = BEANS.filter((b) => !getDeletedBeans().has(b.id));
+  const visibleBeans = availableBeans();
   $("#bean-count").textContent = visibleBeans.length;
   $("#bean-row").innerHTML = visibleBeans.map((b) => b.packageImage ? renderPackagedBean(b) : `
     <article class="bean-card">
@@ -1084,11 +1195,22 @@ function renderBeans() {
               radial-gradient(120% 100% at 80% 90%, ${b.gradient[1]} 0%, transparent 55%),
               linear-gradient(180deg, #ffffff 8%, ${b.gradient[2]} 130%)"></div>`}
       </div>
-      <div class="bc-meta"><span>已冲煮 ${b.brewed} 次</span><span>最近 ${b.last}</span></div>
+      <div class="bc-meta"><span>已冲煮 ${beanBrewed(b)} 次</span><span>最近 ${b.last}</span></div>
     </article>`).join("");
   const cleanups = $$(".bean-package-card").map(bindPackagedBean);
   disposeBeanInteraction = () => cleanups.forEach((cleanup) => cleanup());
 }
+
+function personalBean(id, details) {
+  return {
+    id, personal: true, name: details.name, nameEn: "",
+    origin: details.origin || "—", roast: details.roast || "—",
+    process: details.process || "—", altitude: details.altitude || "—", variety: details.variety || "—", flavors: details.flavors,
+    ...BeanPack.images(details.appearance?.package), appearance: details.appearance, stampBg: BeanPack.colors(details.flavors).stamp,
+  };
+}
+
+BeanPack.bind();
 
 /* ============ 参数编辑器 ============ */
 const lab = {
@@ -1550,13 +1672,13 @@ function renderLabReadout() {
     ? "冷萃不使用浓缩压力曲线。"
     : `粉水比 1 : ${(actual / lab.grams).toFixed(1)} · 理论匹配 ${expected} ml${Math.abs(drift) <= 4 ? " ✓" : `（差 ${drift > 0 ? "+" : ""}${drift}）`} · 段数 ${lab.nodes.length} / 6`;
   $("#lab-readout").innerHTML = `
-    <article class="brew-confirm" aria-label="${confirmed ? `${source.name} ` : ""}参数冲泡确认卡">
+    <article class="brew-confirm" aria-label="参数冲泡确认卡">
       <header class="brew-confirm-head"><span>BREW CHECK</span><span>COFFEEBUDDY LAB</span></header>
       <div class="brew-confirm-name-row${confirmed ? "" : " is-untyped"}">
-        ${confirmed ? `<div class="brew-confirm-title">${source.name}</div>` : ""}
+        ${confirmed ? `<div class="brew-confirm-title" data-i18n-ignore>${escapeHTML(source.name)}</div>` : ""}
       </div>
       <div class="brew-confirm-grid">
-        <div class="brew-confirm-sub">${bean?.name || "未选豆"}</div>
+        <div class="brew-confirm-sub">未选豆</div>
         ${items.map(([label, value]) => `
         <div class="brew-confirm-item"><small>${label}</small><b>${value}</b></div>`).join("")}
       </div>
@@ -1567,6 +1689,8 @@ function renderLabReadout() {
         <span>${lab.isColdBrew ? "NO PRESSURE CURVE" : "WATER = YIELD + 2 × DOSE"}</span>
       </footer>
     </article>`;
+  if (bean) I18N.text($(".brew-confirm-sub"), "{bean}", { bean: beanNameForLanguage(bean) });
+  if (confirmed) I18N.attribute($(".brew-confirm"), "aria-label", "{drink} 参数冲泡确认卡", { drink: source.name });
 }
 
 $("#btn-add-node").addEventListener("click", () => {
@@ -1630,7 +1754,17 @@ function closeSaveDrinkDialog(restore = true) {
   if (restore) saveReturnFocus?.focus();
 }
 
-function createCustomDrink() {
+function materializeDrink(key, saved) {
+  const card = DRINKS.find((drink) => drink.key === saved.cardType) || DRINKS[0];
+  return {
+    key, name: saved.name, cn: "自定义",
+    cover: card.cover, accent: card.accent, blockImg: card.blockImg, layer: card.layer,
+    cardType: card.key, bean: beanOf(saved.bean) ? saved.bean : card.bean,
+    appearance: saved.appearance, params: saved.params,
+  };
+}
+
+async function createCustomDrink() {
   const name = $("#save-drink-name").value.trim();
   if (!name) {
     $("#save-drink-error").hidden = false;
@@ -1640,13 +1774,15 @@ function createCustomDrink() {
   const cardType = DRINKS.find((d) => d.key === saveCardType) || DRINKS[0];
   const source = DRINKS.find((d) => d.key === lab.source) || DRINKS[0];
   const appearance = resolveCardAppearance(cardType);
-  DRINKS.push({
-    key: `custom-${Date.now()}`, name, cn: "自定义",
-    cover: cardType.cover, accent: cardType.accent, blockImg: cardType.blockImg, layer: cardType.layer,
-    cardType: cardType.key, bean: source.bean,
-    ...(appearance ? { appearance: appearance.selection } : {}),
-    params: recipeParamsFromLab(),
-  });
+  const key = `custom-${crypto.randomUUID()}`;
+  const saved = { name, cardType: cardType.key, bean: source.bean, appearance: appearance?.selection, params: recipeParamsFromLab() };
+  const button = $("#save-drink-confirm");
+  if (button.disabled) return;
+  button.disabled = true;
+  const stored = await saveLibraryItem("drinks", key, saved);
+  button.disabled = false;
+  if (!stored) return;
+  DRINKS.push(materializeDrink(key, saved));
   currentIndex = DRINKS.length - 1;
   currentDrink = DRINKS[currentIndex];
   $("#cover-img").src = currentDrink.cover;
@@ -1656,13 +1792,20 @@ function createCustomDrink() {
   $('.nav-btn[data-view="drinks"]').click();
 }
 
-function saveDrink() {
+async function saveDrink() {
   const source = DRINKS.find((d) => d.key === lab.source);
   if (!source || !source.key.startsWith("custom")) {
     openSaveDrinkDialog();
     return;
   }
-  source.params = recipeParamsFromLab();
+  const params = recipeParamsFromLab();
+  const saved = PersonalLibrary.all("drinks")[source.key];
+  const button = $("#btn-save-drink");
+  button.disabled = true;
+  const stored = await saveLibraryItem("drinks", source.key, { ...saved, params });
+  button.disabled = false;
+  if (!stored) return;
+  source.params = params;
   currentIndex = DRINKS.indexOf(source);
   currentDrink = source;
   $("#cover-img").src = currentDrink.cover;
@@ -1727,23 +1870,36 @@ $$(".action-visual").forEach((button) => {
 });
 
 /* ============ 初始化 ============ */
-applySavedBeanSelections();
-renderMachineMenu();
-renderThumbs();
-renderCaption();
-renderRecent();
-loadIntoLab(currentDrink);
-applyTilt();
-applyFrontLayers();
-
-/* 调试 / 深链参数：?view=lab|beans&open=1&brew=1&done=1&i=3 */
-const qp = new URLSearchParams(location.search);
-if (qp.get("view")) { const b = $(`.nav-btn[data-view="${qp.get("view")}"]`); if (b) b.click(); }
-if (qp.get("i") !== null && DRINKS[+qp.get("i")]) {
-  currentIndex = +qp.get("i");
+async function initializeLab() {
+  try { await PersonalLibrary.open(); }
+  catch { showToast("个人库暂时无法读取，请检查本地服务后刷新。"); }
+  for (const [id, details] of Object.entries(PersonalLibrary.all("beans"))) {
+    if (id.startsWith("bean-") && typeof details.name === "string" && Array.isArray(details.flavors)) {
+      BEANS.push(personalBean(id, details));
+    }
+  }
+  for (const [key, saved] of Object.entries(PersonalLibrary.all("drinks"))) {
+    if (key.startsWith("custom-") && typeof saved.name === "string" && (saved.params?.stages?.length || saved.params?.coldBrew)) {
+      DRINKS.push(materializeDrink(key, saved));
+    }
+  }
+  applySavedBeanSelections();
+  renderMachineMenu();
+  const qp = new URLSearchParams(location.search);
+  if (qp.get("i") !== null && DRINKS[+qp.get("i")]) currentIndex = +qp.get("i");
   currentDrink = DRINKS[currentIndex];
   $("#cover-img").src = currentDrink.cover;
-  applyTilt(); renderCaption(); renderThumbs(); applyFrontLayers();
+  renderThumbs();
+  renderCaption();
+  renderRecent();
+  loadIntoLab(currentDrink);
+  applyTilt();
+  applyFrontLayers();
+  const view = qp.get("view") || $(".nav-btn.active").dataset.view;
+  $$(".nav-btn").find((button) => button.dataset.view === view)?.click();
+  $("#lab-main").inert = false;
+  if (qp.get("open") === "1") setTimeout(openSpread, 400);
+  if (qp.get("done") === "1") setTimeout(() => showDone(currentDrink, currentDrink.params.time, { record: false }), 400);
 }
-if (qp.get("open") === "1") setTimeout(openSpread, 400);
-if (qp.get("done") === "1") setTimeout(() => showDone(currentDrink, currentDrink.params.time, { record: false }), 400);
+
+void initializeLab();

@@ -9,7 +9,9 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <link href="https://fonts.cdnfonts.com/css/misans" rel="stylesheet" media="print" onload="this.media='all'">
-<link rel="stylesheet" href="css/style.css?v=20261209-2">
+<link rel="stylesheet" href="css/style.css?v=20261213.7">
+<link rel="stylesheet" href="css/sticker-book.css?v=20261213.5">
+<link rel="stylesheet" href="css/bean-pack.css?v=20261213.5">
 </head>
 <body>
 
@@ -27,9 +29,9 @@
     </button>
     <div class="machine-wrap" id="machine-control">
       <button class="machine machine-trigger" id="machine-trigger" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="machine-menu">
-        <span class="dot" id="machine-dot"></span>
-        <span id="machine-name">光明 17 楼办公室</span>
-        <span class="machine-sub" id="machine-status">在线 · 锅炉 36°C</span>
+        <span class="dot off" id="machine-dot"></span>
+        <span id="machine-name" data-i18n-ignore>CoffeeBuddy</span>
+        <span class="machine-sub" id="machine-status">冲煮前核对设备</span>
         <svg class="machine-chevron" viewBox="0 0 12 8" aria-hidden="true"><path d="m2 2 4 4 4-4"/></svg>
       </button>
       <div class="machine-menu" id="machine-menu" role="menu" hidden>
@@ -40,7 +42,7 @@
   </div>
 </header>
 
-<main>
+<main id="lab-main" inert>
   <!-- ============ 饮品 ============ -->
   <section class="view active" id="view-drinks">
     <div class="stage" id="stage">
@@ -69,6 +71,7 @@
               <div class="m-cup glaze" id="m-cup-glaze"></div>
               <img class="m-scatter" id="m-scatter" src="assets/layer/scatter_espresso.png" alt="">
               <div class="m-scatter glaze" id="m-scatter-glaze"></div>
+              <img class="m-flavor" alt="" hidden>
               <div class="m-block"></div>
             </div>
             <div class="foil"></div>
@@ -92,7 +95,7 @@
         <div class="gutter"></div>
         <div class="page right">
           <div class="page-head light">RECIPE&nbsp;CARD&nbsp;*</div>
-          <h2 class="drink-name" id="sp-drink-name">Espresso</h2>
+          <h2 class="drink-name" id="sp-drink-name" data-i18n-ignore>Espresso</h2>
           <div class="drink-cn" id="sp-drink-cn">浓缩</div>
           <div class="drink-bean" id="sp-drink-bean"></div>
           <table class="spec" id="sp-spec"></table>
@@ -186,13 +189,14 @@
   <section class="view" id="view-beans">
     <div class="beans-head">
       <span>豆仓&nbsp;·&nbsp;<span id="bean-count">3</span>&nbsp;支豆</span>
-      <span class="lab-hint">卡片随冲煮记录自动生成 · 占位卡待真实数据替换</span>
+      <button class="btn line small" type="button" id="add-bean">添加咖啡豆</button>
     </div>
     <div class="bean-row" id="bean-row"></div>
   </section>
 </main>
 
 <!-- ============ 冲煮动效遮罩 ============ -->
+<button class="btn brew-resume" id="brew-resume" hidden>查看冲煮进度</button>
 <div class="brew-overlay" id="brew-overlay" aria-hidden="true">
   <div class="brew-box">
     <div class="brew-top">
@@ -200,10 +204,11 @@
       <span class="brew-tag" id="brew-tag">模拟数据</span>
     </div>
     <div class="brew-visual">
-      <div class="brew-state"><span>当前步骤</span><strong id="bm-step">准备中</strong></div>
+      <div class="brew-state"><span>当前步骤</span><strong id="bm-step" aria-live="polite">准备中</strong></div>
       <div class="brew-metrics">
-        <div><span>温度</span><b id="bm-temp">36.0°C</b></div>
-        <div><span>时间</span><b id="bm-time">00:00</b></div>
+        <div><span id="bm-temp-label">温度</span><b id="bm-temp">36.0°C</b></div>
+        <div><span id="bm-clock">时间</span><b id="bm-time">00:00</b></div>
+        <div id="bm-progress" hidden><span id="bm-source"></span><b id="bm-percent"></b></div>
       </div>
       <div class="brew-progress"><i id="brew-bar"></i></div>
       <svg id="brew-curve" viewBox="0 0 640 300" preserveAspectRatio="none" hidden></svg>
@@ -229,7 +234,7 @@
     </div>
     <div class="done-right">
       <div class="page-head light">BREW&nbsp;RECEIPT&nbsp;+</div>
-      <h2 class="drink-name" id="done-name">Espresso</h2>
+      <h2 class="drink-name" id="done-name" data-i18n-ignore>Espresso</h2>
       <div class="drink-cn" id="done-cn">萃取完成 · 风味峰值</div>
       <table class="spec" id="done-spec"></table>
       <div class="done-share">
@@ -245,14 +250,14 @@
 </div>
 
 <!-- ============ 真机确认（不依赖 WebView 原生弹窗） ============ -->
-<div class="confirm-overlay" id="confirm-overlay" aria-hidden="true">
+<div class="confirm-overlay" id="confirm-overlay" aria-hidden="true" inert>
   <div class="confirm-card" role="dialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-text">
     <div class="page-head">REAL BREW&nbsp;*</div>
     <h2 class="confirm-title" id="confirm-title">确认真机冲煮</h2>
-    <p class="confirm-text" id="confirm-text"></p>
+    <p class="confirm-text" id="confirm-text" aria-live="polite"></p>
     <div class="confirm-actions">
       <button class="btn line" id="confirm-cancel" type="button">取消</button>
-      <button class="btn solid" id="confirm-accept" type="button">确认并入队</button>
+      <button class="btn solid" id="confirm-accept" type="button" disabled>杯子已放好，确认冲泡</button>
     </div>
   </div>
 </div>
@@ -272,50 +277,157 @@
     </div>
   </div>
 </div>
-<!-- ============ 卡面自定义：中央固定卡片 + 左右轮播 ============ -->
-<div class="card-custom-overlay" id="card-custom-overlay" aria-hidden="true" inert>
-  <div class="card-custom-dialog" role="dialog" aria-modal="true" aria-labelledby="card-custom-title" tabindex="-1">
-    <header class="card-custom-head">
-      <h2 class="confirm-title" id="card-custom-title">自定义卡面</h2>
-      <button class="card-custom-close" id="card-custom-close" type="button" aria-label="关闭卡面自定义">×</button>
+<dialog class="sticker-book bean-editor" id="personal-bean-dialog" aria-labelledby="personal-bean-title">
+  <form id="personal-bean-form" autocomplete="off">
+    <header>
+      <div class="book-identity">
+        <button id="personal-bean-cancel" type="button" aria-label="关闭">×</button>
+        <span class="book-brand">COFFEEBUDDY LAB<b>+</b></span>
+      </div>
+      <div class="book-tools">
+        <button type="button" id="pack-reset" title="恢复自动排版" aria-label="恢复自动排版">
+          <svg viewBox="0 0 24 24"><path d="M3 4v6h6M3.5 10A8.5 8.5 0 1 1 5 17"/></svg>
+        </button>
+        <button id="pack-save" type="submit">保存</button>
+      </div>
     </header>
-    <div class="card-custom-body" id="card-custom-stage">
-      <button class="asset-side asset-side-prev" id="asset-side-prev" type="button" aria-label="上一个素材"></button>
-      <div class="custom-preview-card" id="custom-preview-card">
-        <div class="magnet">
-          <img class="m-cup custom-preview-layer" id="custom-preview-cup" src="assets/layer/cup_espresso.png" alt="">
-          <img class="m-scatter custom-preview-layer" id="custom-preview-decoration" src="assets/layer/scatter_espresso.png" alt="">
-          <div class="m-block custom-preview-paper" id="custom-preview-paper"></div>
-          <div class="block-shine"></div>
-          <div class="card-label">
-            <div class="cl-name" id="custom-preview-name"></div>
-            <div class="cl-spec" id="custom-preview-spec"></div>
+    <div class="pack-stage">
+      <div class="pack-display">
+        <div id="pack-preview" role="group" aria-label="选择贴纸后可拖动或用方向键移动"></div>
+        <button id="pack-done" type="button" hidden>取消替换</button>
+        <div id="pack-styles" role="group" aria-label="包装款式"></div>
+      </div>
+      <div class="sheet pack-sheet">
+        <div class="pack-heading">
+          <h2 id="personal-bean-title">添加咖啡豆</h2>
+          <small id="pack-volume">250 G</small>
+        </div>
+        <label class="pack-field"><span>咖啡豆名称</span>
+          <input id="personal-bean-name" name="name" maxlength="60" required autofocus placeholder="例如：花魁">
+        </label>
+        <div class="pack-pair">
+          <label class="pack-field"><span>产地</span>
+            <input id="personal-bean-origin" name="origin" maxlength="80" list="pack-origins" placeholder="埃塞俄比亚">
+          </label>
+          <label class="pack-field"><span>处理法</span>
+            <input id="personal-bean-process" name="process" maxlength="80" list="pack-processes" placeholder="日晒处理">
+          </label>
+        </div>
+        <datalist id="pack-origins"></datalist>
+        <datalist id="pack-processes"></datalist>
+        <div class="pack-pair">
+          <label class="pack-field"><span>海拔</span>
+            <input id="personal-bean-altitude" name="altitude" maxlength="40" placeholder="1,700–2,000 m">
+          </label>
+          <label class="pack-field"><span>豆种</span>
+            <input id="personal-bean-variety" name="variety" maxlength="60" placeholder="铁皮卡">
+          </label>
+        </div>
+        <label class="pack-field"><span>烘焙度</span>
+          <input id="personal-bean-roast" name="roast" maxlength="40" placeholder="浅烘焙">
+        </label>
+        <label class="pack-field"><span>风味（用逗号分隔）</span>
+          <input id="personal-bean-flavors" name="flavors" maxlength="120" placeholder="蜜桃、红茶、佛手柑">
+        </label>
+        <div class="pack-palette">
+          <div class="pack-heading flavor-heading">
+            <div id="pack-tabs" role="group" aria-label="贴纸册">
+              <button type="button" data-kind="origin">产地</button>
+              <button type="button" data-kind="process">处理法</button>
+              <button type="button" data-kind="flavor">风味</button>
+            </div>
+            <details class="flavor-filter" id="pack-filter"></details>
+            <div class="flavor-pages">
+              <button type="button" id="pack-prev" aria-label="上一页贴纸"><svg viewBox="0 0 24 24"><path d="m14 6-6 6 6 6"/></svg></button>
+              <small id="pack-page"></small>
+              <button type="button" id="pack-next" aria-label="下一页贴纸"><svg viewBox="0 0 24 24"><path d="m10 6 6 6-6 6"/></svg></button>
+            </div>
           </div>
-          <button class="preview-hit preview-hit-paper" data-kind="paper" type="button" aria-label="切换色纸" aria-pressed="false"></button>
-          <button class="preview-hit preview-hit-decoration" data-kind="decoration" type="button" aria-label="切换装饰" aria-pressed="false"></button>
-          <button class="preview-hit preview-hit-cup" data-kind="cup" type="button" aria-label="切换杯型" aria-pressed="true"></button>
+          <div id="pack-choices"></div>
         </div>
       </div>
-      <button class="asset-side asset-side-next" id="asset-side-next" type="button" aria-label="下一个素材"></button>
     </div>
-    <div class="asset-switch">
-      <button id="asset-prev" type="button" aria-label="上一个"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
-      <span id="asset-position" aria-live="polite">1 / 3</span>
-      <button id="asset-next" type="button" aria-label="下一个"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+    <p class="book-error" role="alert" id="personal-bean-error"></p>
+  </form>
+</dialog>
+
+<!-- ============ 卡面自定义 · 贴纸册 ============ -->
+<dialog id="card-custom-overlay" class="sticker-book" aria-labelledby="card-custom-title">
+  <header>
+    <div class="book-identity">
+      <button id="card-custom-close" type="button" aria-label="关闭卡面自定义" autofocus>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+      </button>
+      <span class="book-brand">COFFEEBUDDY LAB<b>+</b></span>
     </div>
-    <span class="sr-only" id="card-kind-announce" aria-live="polite"></span>
-    <div class="confirm-actions">
-      <button class="btn line" id="card-custom-cancel" type="button">取消</button>
-      <button class="btn solid" id="card-custom-save" type="button">保存</button>
+    <nav class="book-tools" aria-label="卡面操作">
+      <button id="undo" title="撤销" aria-label="撤销"><svg viewBox="0 0 24 24"><path d="M9 5 3 11l6 6M3 11h11q7 0 7 8"/></svg></button>
+      <button id="redo" title="重做" aria-label="重做"><svg viewBox="0 0 24 24"><path d="m15 5 6 6-6 6m6-6H10q-7 0-7 8"/></svg></button>
+      <button id="reset" title="恢复初始卡面" aria-label="恢复初始卡面"><svg viewBox="0 0 24 24"><path d="M3 4v6h6M3.5 10A8.5 8.5 0 1 1 5 17"/></svg></button>
+      <button id="book-export" title="导出卡面 PNG" aria-label="导出卡面 PNG"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg><span>导出卡面</span></button>
+      <button id="card-custom-save" type="button">保存</button>
+    </nav>
+  </header>
+  <div class="book-stage">
+    <svg id="custom-preview-card" viewBox="0 0 768 1024" tabindex="0" role="group" aria-label="卡面预览，选中贴纸后用方向键移动，回车贴好，Esc 取消">
+      <defs>
+        <clipPath id="book-paper"><rect rx="42"/></clipPath>
+        <filter id="book-outline" color-interpolation-filters="sRGB">
+          <feMorphology in="SourceAlpha" operator="dilate" radius="3"/>
+          <feComposite in2="SourceAlpha" operator="out" result="rim"/>
+          <feFlood flood-color="#8a6852"/>
+          <feComposite in2="rim" operator="in"/>
+        </filter>
+      </defs>
+      <image id="custom-preview-paper" clip-path="url(#book-paper)" preserveAspectRatio="xMidYMid slice"/>
+      <g id="book-caption" text-anchor="middle" data-i18n-ignore>
+        <text id="custom-preview-name" x="384" y="866" font-size="62" font-weight="600"></text>
+        <text id="custom-preview-spec" x="384" y="922" font-size="25" letter-spacing="5"></text>
+      </g>
+      <g id="book-art"></g>
+    </svg>
+    <div class="book-shelf">
+      <section class="sheet" aria-labelledby="card-custom-title">
+        <div class="inside">
+          <div class="head">
+            <svg class="stamp" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" fill="#e94b29"/><g stroke="#fffaf0" stroke-linecap="round" stroke-width="3.2" fill="none"><path d="M18 14v6m12-6v6M12 26c5 15 19 15 24 0"/></g></svg>
+            <h2 id="card-custom-title">贴纸册</h2>
+            <small id="book-series" data-i18n-ignore></small>
+          </div>
+          <h3 class="section">杯型</h3>
+          <div class="items" id="cups"></div>
+          <h3 class="section" id="book-decoration-name">装饰</h3>
+          <div class="items" id="decorations"></div>
+          <div class="section flavor-heading">
+            <h3>风味</h3>
+            <details class="flavor-filter" id="card-filter"></details>
+            <div class="flavor-pages">
+              <button id="prev" aria-label="上一页风味"><svg viewBox="0 0 20 20"><path d="m12 4-6 6 6 6"/></svg></button>
+              <span id="num"></span>
+              <button id="next" aria-label="下一页风味"><svg viewBox="0 0 20 20"><path d="m8 4 6 6-6 6"/></svg></button>
+            </div>
+          </div>
+          <div class="items" id="flavors"></div>
+          <h3 class="section">色纸</h3>
+          <div class="items" id="papers"></div>
+        </div>
+      </section>
     </div>
   </div>
-</div>
+  <span class="sr" role="status"></span>
+  <div class="book-error" role="alert"></div>
+</dialog>
 <div class="toast" id="toast" role="alert" aria-live="assertive"></div>
 
 <script src="vendor/qrcode.min.js?v=20261129"></script>
-<script src="js/data.js?v=20261202"></script>
-<script src="js/i18n.js?v=20261209-9"></script>
-<script src="js/card-custom.js?v=20261204-6"></script>
-<script src="js/app.js?v=20261210-2"></script>
+<script src="js/data.js?v=20261213.10"></script>
+<script src="js/library.js?v=20261212"></script>
+<script src="js/bean-assets.js?v=20261213.4"></script>
+<script src="js/i18n.js?v=20261213.10"></script>
+<script src="js/card-custom.js?v=20261213.2"></script>
+<script src="js/flavor-filter.js?v=20261213.4"></script>
+<script src="js/bean-pack.js?v=20261213.4"></script>
+<script src="js/app.js?v=20261213.10"></script>
+<script src="js/sticker-book.js?v=20261213.4"></script>
 </body>
 </html>

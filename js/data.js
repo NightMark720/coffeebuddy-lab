@@ -1,26 +1,12 @@
 /* CoffeeBuddy Lab · 数据层
-   真实数据来自 coffeebuddy MCP（get_device_context），其余为 mock */
+   模拟参数仅供演示。真机在方案预览时按本机授权匹配。 */
 
 const MACHINES = [
   {
-    id: "C49E7E0C22D8",
-    name: "光明 17 楼办公室",
-    online: true,
+    id: "auto",
+    name: "CoffeeBuddy",
+    online: null,
     boiler: { current: 36, target: 88 },
-    caps: {
-      pressure: [1, 12],
-      temp: [85, 98],
-      grams: [5, 14],
-      grind: [1, 7],
-      maxStages: 6,
-      milkMax: 300,
-    },
-  },
-  {
-    id: "84C7BB4A8D90",
-    name: "克丽玛橙",
-    online: true,
-    boiler: { current: 37.7, target: 88 },
     caps: {
       pressure: [1, 12],
       temp: [85, 98],
@@ -364,18 +350,4 @@ const LABEL_DARK = { latte: "#4a3527" };
 const TILT = {
   espresso: -1.7, americano: 1.3, lungo: -0.9, latte: 1.8,
   cappuccino: -1.2, macchiato: 0.8, coldbrew: -2.0,
-};
-
-/* 冲煮记录（localStorage 持久化） */
-const BrewLog = {
-  KEY: "coffeelab_brewlog_v1",
-  all() {
-    try { return JSON.parse(localStorage.getItem(this.KEY)) || []; }
-    catch { return []; }
-  },
-  add(entry) {
-    const list = this.all();
-    list.unshift(entry);
-    localStorage.setItem(this.KEY, JSON.stringify(list.slice(0, 20)));
-  },
 };
