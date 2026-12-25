@@ -40,6 +40,10 @@ const CARD_ART = {
     cup: [[224, 70, 314, 365, 890], [224, 158, 314, 277, 838], [224, 72, 314, 363, 892]],
     decoration: [[74, 224, 646, 272, 1110], [74, 284, 646, 212, 1187], [93, 224, 608, 272, 1143]],
   },
+  drip: {
+    cup: [[300, 141, 222, 371, 991], [186, 141, 451, 371, 1039], [208, 141, 405, 371, 972]],
+    decoration: [[58, 245, 652, 280, 1071], [118, 54, 532, 471, 994], [58, 74, 652, 451, 944]],
+  },
   coldbrew: {
     cup: [[206, 6, 372, 572, 1067], [298, 6, 189, 573, 1030], [240, 6, 305, 573, 1057]],
     decoration: [[125, 339, 595, 279, 1317], [125, 356, 595, 262, 1296], [125, 371, 595, 247, 1269]],
@@ -74,7 +78,7 @@ function cardAssetsFor(drink) {
     const id = cup ? family : family === "espresso" ? "beans" : family + "-decor";
     assets[kind] = CARD_ART[family][kind].map(([x, y, w, h, edge], index) => {
       const variant = "abc"[index];
-      const suffix = index ? "_" + variant : "";
+      const suffix = index || family === "drip" ? "_" + variant : "";
       return {
         id: id + "-" + variant,
         name: family === "espresso" ? espressoNames[kind][index] : (cup ? "杯型 " : "装饰 ") + variant.toUpperCase(),

@@ -232,21 +232,19 @@ const FLAVOR_ICONS = {
   },
 };
 
-/* 配方基线来自机器 baseline recipe（espresso 12g/刻度4/三段 4-9-5 bar） */
-const DRINKS = [
+/* 四款菜单饮品的本地展示基线。每杯目标以本次机器方案为准。 */
+// 保留旧版顺序，供数字深链接、历史记录和旧卡面查找。
+const DRINK_TEMPLATES = [
   {
     key: "espresso", name: "Espresso", cn: "浓缩",
     cover: "assets/cover_espresso.jpg", accent: "#b0763f", bean: "qinglan",
     blockImg: "assets/layer/block_espresso.jpg",
     layer: { cup: "assets/layer/cup_espresso.png", scatter: "assets/layer/scatter_espresso.png" },
+    menuBaseline: true,
     params: {
-      grams: 12, grind: 4, temp: 93,
-      stages: [
-        { p: 4, vol: 8, rest: 8 },
-        { p: 9, vol: 25 },
-        { p: 5, vol: 24 },
-      ],
-      yield: 30, time: 25, note: "蜜桃与红茶尾韵",
+      grams: 14, grind: 3, temp: 90,
+      stages: [{ p: 4, vol: 10, temp: 92, rest: 5 }, { p: 9, vol: 50, temp: 90 }],
+      note: "蜜桃与红茶尾韵",
     },
   },
   {
@@ -254,15 +252,11 @@ const DRINKS = [
     cover: "assets/cover_americano.jpg", accent: "#a9814e", bean: "qinglan",
     blockImg: "assets/layer/block_americano.jpg",
     layer: { cup: "assets/layer/cup_americano.png", scatter: "assets/layer/scatter_americano.png", block: { left: 2, right: 2, top: 47, bottom: 3.5 } },
+    menuBaseline: true,
     params: {
-      grams: 12, grind: 4, temp: 93,
-      stages: [
-        { p: 4, vol: 8, rest: 8 },
-        { p: 9, vol: 25 },
-        { p: 5, vol: 24 },
-      ],
-      water: { vol: 150, temp: 88 },
-      yield: 30, time: 32,
+      grams: 14, grind: 2, temp: 90,
+      stages: [{ p: 4, vol: 10, temp: 92, rest: 5 }, { p: 9, vol: 45, temp: 90 }],
+      water: { vol: 120, temp: 70 },
     },
   },
   {
@@ -273,7 +267,7 @@ const DRINKS = [
     params: {
       grams: 12, grind: 5, temp: 92,
       stages: [
-        { p: 3, vol: 10, rest: 6 },
+        { p: 4, vol: 10, rest: 6 },
         { p: 7, vol: 45 },
         { p: 4, vol: 25 },
       ],
@@ -285,15 +279,11 @@ const DRINKS = [
     cover: "assets/cover_latte.jpg", accent: "#c9a68a", bean: "qinglan",
     blockImg: "assets/layer/block_latte.jpg",
     layer: { cup: "assets/layer/cup_latte.png", scatter: "assets/layer/scatter_latte.png", block: { left: 2.5, right: 2.5, top: 40, bottom: 3.5 } },
+    menuBaseline: true,
     params: {
-      grams: 12, grind: 4, temp: 93,
-      stages: [
-        { p: 4, vol: 8, rest: 8 },
-        { p: 9, vol: 25 },
-        { p: 5, vol: 24 },
-      ],
-      milk: { vol: 180, density: 2 },
-      yield: 30, time: 30,
+      grams: 14, grind: 2, temp: 92,
+      stages: [{ p: 4, vol: 10, temp: 92, rest: 5 }, { p: 9, vol: 48, temp: 92 }],
+      milk: { vol: 160, temp: 60, density: 3 }, milkOrder: "coffee_first",
     },
   },
   {
@@ -301,15 +291,11 @@ const DRINKS = [
     cover: "assets/cover_cappuccino.jpg", accent: "#8a5a3b", bean: "qinglan",
     blockImg: "assets/layer/block_cappuccino.jpg",
     layer: { cup: "assets/layer/cup_cappuccino.png", scatter: "assets/layer/scatter_cappuccino.png", block: { left: 2, right: 2, top: 49.5, bottom: 4 } },
+    menuBaseline: true,
     params: {
-      grams: 12, grind: 4, temp: 93,
-      stages: [
-        { p: 4, vol: 8, rest: 8 },
-        { p: 9, vol: 25 },
-        { p: 5, vol: 24 },
-      ],
-      milk: { vol: 120, density: 4 },
-      yield: 30, time: 30,
+      grams: 14, grind: 2, temp: 92,
+      stages: [{ p: 4, vol: 10, temp: 92, rest: 5 }, { p: 9, vol: 48, temp: 92 }],
+      milk: { vol: 180, temp: 60, density: 4 }, milkOrder: "milk_first",
     },
   },
   {
@@ -334,13 +320,22 @@ const DRINKS = [
     blockImg: "assets/layer/block_coldbrew.jpg",
     layer: { cup: "assets/layer/cup_coldbrew.png", scatter: "assets/layer/scatter_coldbrew.png", block: { left: 4, right: 4, top: 52, bottom: 4.5 } },
     params: {
-      grams: 12, grind: 6, temp: 20,
-      coldBrew: { vol: 200, minutes: 8 },
-      yield: 180, time: 480,
+      grams: 12, grind: 6, coldBrew: { vol: 200 },
+    },
+  },
+  {
+    key: "drip", name: "Drip Coffee", cn: "滴滤",
+    cover: "assets/cover_drip.jpg", accent: "#8a6a3b", bean: "qinglan",
+    blockImg: "assets/layer/block_americano.jpg",
+    layer: { cup: "assets/layer/cup_drip_a.png", scatter: "assets/layer/scatter_drip_a.png", block: { left: 2, right: 2, top: 47, bottom: 3.5 } },
+    params: {
+      grams: 12, grind: 4, temp: 88, drip: { vol: 200 },
     },
   },
 ];
 
+const DRINKS = DRINK_TEMPLATES.filter((drink) => drink.key !== "macchiato");
+const drinkTemplateOf = (key) => DRINK_TEMPLATES.find((drink) => drink.key === key);
 const beanOf = (id) => BEANS.find((b) => b.id === id);
 
 /* 浅色色块上的标签用深字，保证对比度 */

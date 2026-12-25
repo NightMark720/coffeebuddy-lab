@@ -41,6 +41,170 @@ function smoothPath(pts) {
   return d;
 }
 
+/* ============ 临时选豆诊断（?beanDebug=1） ============ */
+const beanDiagnostics = (() => {
+  try {
+    if (new URLSearchParams(location.search).get("beanDebug") !== "1") return null;
+    const started = performance.now();
+    const elapsed = () => Math.round(performance.now() - started);
+    const details = document.createElement("details");
+    const summary = document.createElement("summary");
+    const output = document.createElement("pre");
+    details.id = "bean-debug";
+    details.setAttribute("data-i18n-ignore", "");
+    details.style.cssText = "margin:12px auto;padding:8px;width:min(94%,48rem);border:1px solid currentColor";
+    output.style.cssText = "padding-top:8px;max-height:18rem;overflow:auto;white-space:pre-wrap;font-size:12px;line-height:1.5";
+    summary.textContent = "选豆诊断（本页）";
+    details.append(summary, output);
+    document.body.append(details);
+
+    // Trace rows are only fixed labels, relative time, and count deltas.
+    const rows = [];
+    function paint() {
+      const groups = new Map();
+      for (const { heading, at, text } of rows) {
+        if (!groups.has(heading)) groups.set(heading, []);
+        groups.get(heading).push(`+${at}ms  ${text}`);
+      }
+      output.textContent = [...groups].map(([heading, lines]) => [heading, ...lines].join("\n")).join("\n\n");
+    }
+    function record(message, cup) {
+      const row = { heading: cup?.heading ?? "未关联杯次", at: elapsed(), text: message };
+      rows.push(row);
+      if (rows.length > 64) rows.shift();
+      paint();
+      return row;
+    }
+
+    // The keys and referenced bean/count objects already belong to the app.
+    const cups = new WeakMap();
+    const presses = new WeakMap();
+    let lastCup;
+    let cupCount = 0;
+    let libraryReady = false;
+    const targetButton = event => event.target?.closest?.("#drink-bean-trigger, #mbv-list .mbv-item");
+    const pressLabel = button => button.id === "drink-bean-trigger" ? "豆袋按下" : "选项按下";
+    document.addEventListener("pointerdown", event => beanDebug("press", event), true);
+    document.addEventListener("click", event => beanDebug("pressClick", event), true);
+
+    const evidence = value => value == null ? "未知" : value ? "匹配" : "不匹配";
+    function libraryData(collection) {
+      try { return PersonalLibrary.all(collection); }
+      catch { return null; }
+    }
+
+    function snapshotMatches(job, cup) {
+      return cup?.original ? job.drink.bean === cup.original.id : null;
+    }
+
+    function countDelta(before, after, bean) {
+      if (!before || !after || !bean) return "未知";
+      const first = Object.hasOwn(before, bean.id) ? before[bean.id] : 0;
+      const last = Object.hasOwn(after, bean.id) ? after[bean.id] : 0;
+      if (![first, last].every(value => Number.isSafeInteger(value) && value >= 0)) return "未知";
+      const delta = last - first;
+      return delta > 0 ? "+" + delta : String(delta);
+    }
+
+    function checkCard(bean) {
+      const label = beanNameForLanguage(bean);
+      const expected = Array.isArray(label) ? label[I18N.current === "en" ? 1 : 0] : label;
+      return $("#db-name").textContent === expected &&
+        $("#db-pack-closed").getAttribute("src") === `${bean.packageImage}?v=20261127` &&
+        $(".db-pack").style.getPropertyValue("--bag-filter") ===
+          (bean.personal ? BeanPack.colors(bean.flavors, bean.appearance?.package).filter : "none");
+    }
+
+    return {
+      press(event) {
+        if (event.button !== 0) return;
+        const button = targetButton(event);
+        if (button) presses.set(button, record(pressLabel(button) + " · 未收到点击", cups.get(realJob)));
+      },
+      pressClick(event) {
+        if (!event.detail) return;
+        const button = targetButton(event);
+        const row = presses.get(button);
+        if (!row) return;
+        presses.delete(button);
+        row.text = pressLabel(button) + " · 已收到点击";
+        paint();
+      },
+      libraryReady() { libraryReady = true; },
+      track(job, restored) {
+        const original = beanOf(job.drink.bean);
+        const cup = {
+          heading: `第${++cupCount}杯（${restored ? "刷新恢复" : "本页确认"}）`,
+          original,
+          before: !restored && libraryReady && (!lastCup || lastCup.accounted)
+            ? libraryData("beanCounts") : null,
+        };
+        cups.set(job, cup);
+        lastCup = cup;
+        record(restored ? "恢复冲煮 · 计数基线未知" : "已确认冲煮", cup);
+      },
+      background(job) { if (job) record("冲煮转到后台", cups.get(job)); },
+      open(job) { record("迷你豆仓打开", cups.get(job)); },
+      select(job, drink, bean) {
+        const cup = cups.get(job);
+        const sameDrink = !!cup && job.drink.key === drink.key;
+        const target = cup ? (sameDrink ? " · 本杯饮品" : " · 其他饮品") : "";
+        const action = !bean ? "选项不可用" : bean.id === drink.bean ? "同豆 · 保存中" : "换豆 · 保存中";
+        record("选项点击 · " + action + target, cup);
+        return { job, cup, sameDrink };
+      },
+      saved(trace, drink, bean, saved) {
+        const { job, cup, sameDrink } = trace;
+        const selection = saved ? libraryData("beanSelections")?.[drink.key] : null;
+        const match = typeof selection === "string" ? selection === bean.id : null;
+        const result = !saved ? "保存失败" : match === true ? "保存成功" : "请求成功";
+        record(result + " · 回传" + evidence(match), cup);
+        if (!sameDrink) return;
+        if (saved) cup.picked = bean;
+        record("本杯快照原豆" + evidence(snapshotMatches(job, cup)), cup);
+      },
+      checkCard,
+      card(trace, bean, before) {
+        const status = !bean ? "当前已切到其他饮品"
+          : !checkCard(bean) ? "显示不匹配"
+          : before === true ? "显示匹配 · 可读字段未变化"
+          : before === false ? "已更新 · 显示匹配" : "显示匹配 · 是否更新未知";
+        record("饮品卡 · " + status, trace?.cup);
+      },
+      done(job) {
+        const cup = cups.get(job);
+        record("收到双完成回执 · 本杯快照原豆" + evidence(snapshotMatches(job, cup)), cup);
+      },
+      accounting(job, refreshed) {
+        const cup = cups.get(job);
+        if (!cup) return;
+        const history = refreshed ? libraryData("history") : null;
+        const key = history && Object.keys(history).find(key => key.endsWith("-" + job.id));
+        const item = key ? history[key] : null;
+        const counts = item ? libraryData("beanCounts") : null;
+        if (refreshed) libraryReady = true;
+        cup.accounted = !!item;
+        const match = item && typeof item.bean === "string" && cup.original
+          ? item.bean === cup.original.id && item.drink === job.drink.key : null;
+        const original = countDelta(cup.before, counts, cup.original);
+        const selection = refreshed ? libraryData("beanSelections")?.[job.drink.key] : null;
+        const kept = cup.picked && typeof selection === "string" ? selection === cup.picked.id : null;
+        const picked = !cup.picked || cup.picked === cup.original ? "未见新豆"
+          : !cup.original || kept !== true ? "未知" : countDelta(cup.before, counts, cup.picked);
+        const historyResult = item ? "原豆" + evidence(match) : history ? "未见本杯" : "未知";
+        const selectionResult = cup.picked ? " · 选豆" + (kept === true ? "保留" : evidence(kept)) : "";
+        record(`历史 · ${historyResult} · 豆仓原豆 ${original} · 新豆 ${picked}${selectionResult}`, cup);
+        cup.before = null;
+      },
+    };
+  } catch { return null; }
+})();
+
+function beanDebug(event, ...args) {
+  try { return beanDiagnostics?.[event](...args); }
+  catch { /* A diagnostic failure must not interrupt Lab. */ }
+}
+
 /* ============ 选豆状态与迷你豆仓 ============ */
 const OPEN_BEAN_IMAGES = {
   qinglan: "assets/bean_qinglan_open.webp",
@@ -91,12 +255,20 @@ function applySavedBeanSelections() {
 
 async function selectCurrentBean(beanId) {
   const bean = availableBeans().find((b) => b.id === beanId);
+  const trace = beanDebug("select", realJob, currentDrink, bean);
   if (!bean) return;
   const drink = currentDrink;
-  if (!await saveLibraryItem("beanSelections", drink.key, bean.id)) return;
+  const saved = await saveLibraryItem("beanSelections", drink.key, bean.id);
+  beanDebug("saved", trace, drink, bean, saved);
+  if (!saved) return;
   drink.bean = bean.id;
-  if (drink !== currentDrink) return;
+  if (drink !== currentDrink) {
+    beanDebug("card", trace, null);
+    return;
+  }
+  const before = beanDebug("checkCard", bean);
   renderCurrentBean(true);
+  beanDebug("card", trace, bean, before);
   if ($("#spread").classList.contains("open")) {
     renderRecipeBean(bean);
   }
@@ -129,17 +301,19 @@ function beanBrewed(bean) {
   return PersonalLibrary.all("beanCounts")[bean.id] ?? 0;
 }
 
-async function recordBeanBrew(drink, elapsed) {
-  const bean = beanOf(drink.bean);
-  if (!bean) return;
+async function refreshBrewHistory(job) {
+  beanDebug("done", job);
+  let refreshed = false;
   try {
-    await PersonalLibrary.recordBrew({
-      drink: drink.key, bean: bean.id, name: drink.name, cn: drink.cn, at: Date.now(),
-      recipe: drink.params, elapsed,
-    }, bean);
+    await PersonalLibrary.refresh();
+    refreshed = true;
+    if (!Object.keys(PersonalLibrary.all("history")).some(key => key.endsWith("-" + job.id))) {
+      throw new Error("Brew record pending");
+    }
   } catch {
-    showToast("个人库写入失败，冲煮记录未保存。");
+    showToast("冲煮记录待保存，个人库恢复后将补录。");
   }
+  beanDebug("accounting", job, refreshed);
   renderRecent();
   if ($("#view-beans").classList.contains("active")) renderBeans();
 }
@@ -161,6 +335,7 @@ function openMiniBeanVault() {
   const vault = $("#mini-bean-vault");
   vault.hidden = false;
   $("#drink-bean-trigger").setAttribute("aria-expanded", "true");
+  beanDebug("open", realJob);
   requestAnimationFrame(() => {
     vault.classList.add("open");
     vault.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
@@ -222,8 +397,15 @@ function renderThumbs() {
 }
 
 function specLine(p) {
-  const yieldTotal = p.water ? p.yield + p.water.vol : p.yield;
-  return [`${p.grams}g`, `研磨 ${p.grind}`, `${yieldTotal}ml 液重`, `${p.temp}°C`].join(" · ");
+  const kind = filterBrewKind(p);
+  if (kind) {
+    const values = [`${p.grams}g`, `研磨 ${p.grind}`, `总进水量 ${p[kind].vol} ml`];
+    if (kind === "drip") values.push(`${p.temp}°C`);
+    return values.join(" · ");
+  }
+  const yieldTotal = Number.isFinite(p.yield) ? p.yield + (p.water?.vol ?? 0) : null;
+  const volume = yieldTotal === null ? `总进水量 ${targetValue(stageWater(p.stages), " ml")}` : `${yieldTotal}ml 液重`;
+  return [targetValue(p.grams, "g"), `研磨 ${targetValue(p.grind)}`, volume, targetValue(p.temp, "°C")].join(" · ");
 }
 
 function applyTilt() {
@@ -288,12 +470,17 @@ function playAssemble() {
   scatters.forEach((el) => { el.style.animationDelay = ".5s"; el.classList.add("drop"); });
 }
 
+function renderCardVolume(element, params) {
+  const kind = filterBrewKind(params);
+  if (kind) I18N.text(element, "{volume} ml · 进水", { volume: params[kind].vol ?? "—" });
+  else if (Number.isFinite(params.yield)) element.textContent = `${params.yield + (params.water?.vol || 0)}ml`;
+  else I18N.text(element, "{volume} ml · 进水", { volume: stageWater(params.stages) ?? "—" });
+}
+
 function renderCaption() {
-  const p = currentDrink.params;
   const appearance = resolveCardAppearance(currentDrink);
-  const yieldTotal = p.water ? p.yield + p.water.vol : p.yield;
   renderCardName($("#cl-name"), currentDrink);
-  $("#cl-spec").textContent = `${yieldTotal}ml`;
+  renderCardVolume($("#cl-spec"), currentDrink.params);
   $("#card3d").style.setProperty("--label", appearance?.paper.label || LABEL_DARK[currentDrink.key] || "#ffffff");
   document.documentElement.style.setProperty("--accent", currentDrink.accent);
   renderCurrentBean();
@@ -335,6 +522,67 @@ function renderRecipeBean(bean) {
   $("#sp-drink-bean").innerHTML = `咖啡豆 <b${personal}>${escapeHTML(bean.name)}</b> · <span${personal}>${escapeHTML(bean.origin)}</span> · <span${personal}>${escapeHTML(bean.roast)}</span>`;
 }
 
+function filterSpecRows(p, kind) {
+  const rows = [
+    ["DOSE 粉量", `${p.grams ?? "—"} g`],
+    ["GRIND 研磨度", `${p.grind ?? "—"}`],
+    ["WATER 总进水量", `${p[kind].vol ?? "—"} ml`],
+  ];
+  if (kind === "drip") rows.push(["TEMP 目标水温", `${p.temp ?? "—"} °C`]);
+  const pre = p[kind].preInfusion;
+  if (pre) rows.push(["PRE-INFUSION 预浸", `${Number.isFinite(pre.vol) ? pre.vol : "—"} ml · ${Number.isFinite(pre.rest) ? pre.rest : "—"} s`]);
+  return rows;
+}
+
+function stageWater(stages) {
+  return stages?.length && stages.every(stage => Number.isFinite(stage.vol))
+    ? stages.reduce((total, stage) => total + stage.vol, 0) : undefined;
+}
+
+function milkOrderLabel(order) {
+  if (order === "milk_first") return "先奶泡，后咖啡";
+  if (order === "coffee_first") return "先咖啡，后奶泡";
+}
+
+function targetValue(value, unit = "") {
+  return Number.isFinite(value) ? `${value}${unit}` : "—";
+}
+
+function targetRows(plan) {
+  const p = plan.params;
+  const source = plan.planSource === "baseline" ? "机器基线方案" : plan.planSource === "personal" ? "机器个人方案"
+    : plan.source === "menu" ? "机器菜单方案" : "结构化配方方案";
+  const rows = [["TARGET 方案目标", source]];
+  if (plan.method) rows.push(["METHOD 冲煮方式", { espresso: "浓缩", cold_brew: "冷萃", drip_coffee: "滴滤" }[plan.method]]);
+  if (!Object.keys(p).length && !plan.method) return [...rows, ["PARAMS 参数", "未收到结构化目标参数"]];
+  rows.push(["DOSE 粉量", targetValue(p.grams, " g")], ["GRIND 研磨度", targetValue(p.grind)]);
+  if (plan.method === "espresso") {
+    const volume = p.preInfusion ? undefined : stageWater(p.stages);
+    rows.push(["WATER 萃取进水量", targetValue(volume, " ml")], ["YIELD 目标液重", targetValue(p.yield, " ml")]);
+    if (p.preInfusion) rows.push(["PRE-INFUSION 预浸", stageTargetLine(p.preInfusion)]);
+    if (p.stages) rows.push(...p.stages.map((stage, i) => [`P${i + 1}`, stageTargetLine(stage)]));
+    else rows.push(["PROFILE 分段目标", "—"]);
+  }
+  const filter = p.coldBrew || p.drip;
+  if (filter) {
+    rows.push(["WATER 总进水量", targetValue(filter.vol, " ml")]);
+    if (p.drip || filter.temp !== undefined) rows.push(["TEMP 目标水温", targetValue(filter.temp, " °C")]);
+    if (filter.preInfusion) rows.push(["PRE-INFUSION 预浸", `${targetValue(filter.preInfusion.vol, " ml")} · ${targetValue(filter.preInfusion.rest, " s")}`]);
+  }
+  if (p.milk) rows.push(["MILK 奶泡", `${targetValue(p.milk.vol, " ml")} · ${targetValue(p.milk.temp, " °C")} · ${targetValue(p.milk.density, "/5")}`],
+    ["ORDER 奶咖顺序", milkOrderLabel(p.milkOrder) ?? "—"]);
+  if (p.water) rows.push(["HOT WATER 热水", `${targetValue(p.water.vol, " ml")} · ${targetValue(p.water.temp, " °C")}`]);
+  return rows;
+}
+
+function stageTargetLine(stage) {
+  return [targetValue(stage.p, " bar"), targetValue(stage.vol, " ml"), targetValue(stage.temp, " °C"), targetValue(stage.rest, " s")].join(" · ");
+}
+
+function targetText(rows, language) {
+  return rows.map(([label, value]) => `${I18N.t(label, language)} · ${I18N.t(value, language)}`).join("\n");
+}
+
 function openSpread() {
   warmDrinksConnection();
   closeMiniBeanVault();
@@ -349,33 +597,46 @@ function openSpread() {
   renderRecipeBean(bean);
   $("#btn-customize-card").hidden = !supportsCardCustomization(currentDrink);
 
-  if (p.stages) renderCurve($("#curve-svg"), p.stages);
+  const kind = filterBrewKind(p);
+  $("#curve-svg").toggleAttribute("hidden", !!kind);
+  if (kind) {
+    $("#stage-chips").innerHTML = "";
+    $("#timeline").textContent = ["研磨", ...(p[kind].preInfusion ? ["预浸"] : []),
+      kind === "drip" ? "滴滤" : "冷萃", "退渣"].join(" → ");
+    $("#sp-spec").innerHTML = filterSpecRows(p, kind)
+      .map(([label, value]) => `<tr><td>${label}</td><td>${escapeHTML(value)}</td></tr>`).join("");
+  } else {
+    renderCurve($("#curve-svg"), p.stages);
 
-  $("#stage-chips").innerHTML = p.stages
-    ? p.stages.map((s, i) => `<span class="chip">P${i + 1} <b>${s.p} bar</b> · ${s.vol}ml${s.rest ? ` · 静置${s.rest}s` : ""}</span>`).join("")
-    : `<span class="chip"><b>${p.coldBrew.vol}ml</b> · 冰酿 ${p.coldBrew.minutes}h · 刻度 ${p.grind}</span>`;
+    $("#stage-chips").innerHTML = p.stages.map((s, i) => `<span class="chip">P${i + 1} <b>${s.p} bar</b> · ${s.vol}ml${s.rest ? ` · 静置${s.rest}s` : ""}${Number.isFinite(s.temp) ? ` · ${s.temp} °C` : ""}</span>`).join("");
 
-  const water = p.stages ? p.stages.reduce((a, s) => a + s.vol, 0) : p.coldBrew.vol;
-  const rows = [
-    ["DOSE 粉量", `${p.grams} g`],
-    ["GRIND 研磨度", `Level ${p.grind}`],
-    ["TEMP 水温", `${p.temp} °C`],
-    ["WATER 总水量", `${water} ml`],
-  ];
-  if (p.stages) {
+    const water = stageWater(p.stages);
+    const temperatures = [...new Set(p.stages.map(stage => stage.temp ?? p.temp))];
+    const rows = [
+      ...(currentDrink.menuBaseline ? [["SOURCE 配方来源", "本地展示预设"]] : []),
+      ["DOSE 粉量", `${p.grams} g`],
+      ["GRIND 研磨度", `Level ${p.grind}`],
+      ["TEMP 水温", temperatures.map(t => targetValue(t, " °C")).join(" / ")],
+      ["WATER 总水量", `${water} ml`],
+    ];
     rows.push(["PRE-INFUSION 预浸", `${p.stages[0].vol} ml @ ${p.stages[0].p} bar`]);
     if (p.stages[0].rest) rows.push(["REST 静置", `${p.stages[0].rest} s`]);
-  }
-  if (p.milk) rows.push(["MILK 奶泡", `${p.milk.vol} ml · 密度 ${p.milk.density}/5`]);
-  if (p.water) rows.push(["HOT WATER 热水", `${p.water.vol} ml @ ${p.water.temp} °C`]);
-  rows.push(["YIELD 出品", `≈ ${p.yield} ml`], ["TIME 总时长", `${p.time} s`]);
-  $("#sp-spec").innerHTML = rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join("");
+    if (p.milk) rows.push(["MILK 奶泡", `${p.milk.vol} ml${Number.isFinite(p.milk.temp) ? ` · ${p.milk.temp} °C` : ""} · ${p.milk.density}/5`]);
+    if (p.milkOrder) rows.push(["ORDER 奶咖顺序", milkOrderLabel(p.milkOrder)]);
+    if (p.water) rows.push(["HOT WATER 热水", `${p.water.vol} ml @ ${p.water.temp} °C`]);
+    rows.push(["YIELD 目标液重", Number.isFinite(p.yield) ? `≈ ${p.yield} ml` : "—"]);
+    if (Number.isFinite(p.time)) rows.push(["TIME 模拟时长", `${p.time} s`]);
+    $("#sp-spec").innerHTML = rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join("");
 
-  const extSec = p.stages ? 12 : Math.min(60, p.time / 4);
-  $("#timeline").innerHTML = `
-    <div class="tl-row"><span style="width:52px">研磨</span><span class="bar"><i style="width:52%"></i></span><span style="width:38px;text-align:right">13s</span></div>
-    <div class="tl-row"><span style="width:52px">萃取</span><span class="bar"><i style="width:${Math.min(96, extSec * 5)}%"></i></span><span style="width:38px;text-align:right">${p.stages ? extSec + "s" : p.coldBrew.minutes + "h"}</span></div>
-    <div class="tl-row"><span style="width:52px">退渣</span><span class="bar"><i style="width:18%"></i></span><span style="width:38px;text-align:right">2s</span></div>`;
+    const extSec = 12;
+    if (currentDrink.menuBaseline) $("#timeline").textContent = ["研磨",
+      ...(p.milkOrder === "milk_first" ? ["注入奶泡"] : []), "预浸", "萃取",
+      ...(p.milkOrder === "coffee_first" ? ["注入奶泡"] : []), ...(p.water ? ["注入热水"] : []), "退渣"].join(" → ");
+    else $("#timeline").innerHTML = `
+      <div class="tl-row"><span style="width:52px">研磨</span><span class="bar"><i style="width:52%"></i></span><span style="width:38px;text-align:right">13s</span></div>
+      <div class="tl-row"><span style="width:52px">萃取</span><span class="bar"><i style="width:${Math.min(96, extSec * 5)}%"></i></span><span style="width:38px;text-align:right">${extSec + "s"}</span></div>
+      <div class="tl-row"><span style="width:52px">退渣</span><span class="bar"><i style="width:18%"></i></span><span style="width:38px;text-align:right">2s</span></div>`;
+  }
 
   $("#card3d").classList.add("flipped");
   setTimeout(() => {
@@ -411,24 +672,35 @@ $("#btn-brew-sim").addEventListener("click", () => startBrew(currentDrink));
 
 /* ============ 冲煮动效（模拟） ============ */
 let brewTimer = null;
+let brewDoneTimer = null;
+
+function stopSimulation() {
+  clearInterval(brewTimer);
+  clearTimeout(brewDoneTimer);
+}
 
 function brewStepsOf(drink) {
   const p = drink.params;
-  if (p.coldBrew) {
+  const kind = filterBrewKind(p);
+  if (kind) {
+    const pre = p[kind].preInfusion;
+    const tempTo = kind === "drip" ? p.temp : null;
     return [
-      { name: "研磨", dur: 2.5, tempTo: 20 },
-      { name: "冰酿浸泡", dur: 9, tempTo: 8 },
-      { name: "过滤出品", dur: 3, tempTo: 12 },
-      { name: "退渣", dur: 1.6, tempTo: 12 },
+      { name: "研磨", dur: 2.5, tempTo: null },
+      ...(pre ? [{ name: "预浸", dur: 2.5, tempTo }] : []),
+      { name: kind === "drip" ? "滴滤" : "冷萃", dur: 9, tempTo, pouring: true },
+      { name: "退渣", dur: 1.6, tempTo: null },
     ];
   }
-  const ext = p.stages.reduce((a, s) => a + s.vol, 0);
+  const milk = { name: "注入奶泡", dur: 3, tempTo: p.milk?.temp ?? 62 };
   const steps = [
     { name: "研磨", dur: 2.5, tempTo: 62 },
-    { name: "预浸", dur: 2 + (p.stages[0].rest || 5) / 4, tempTo: p.temp - 4, curveStart: 0 },
-    { name: "萃取", dur: 9, tempTo: p.temp - 1, curveDraw: true },
+    ...(p.milk && p.milkOrder === "milk_first" ? [milk] : []),
+    { name: "预浸", dur: 2 + (p.stages[0].rest || 5) / 4, tempTo: p.stages[0].temp ?? p.temp - 4, curveStart: 0 },
+    { name: "萃取", dur: 9, tempTo: p.stages.at(-1).temp ?? p.temp - 1, curveDraw: true },
   ];
-  if (p.milk || p.water) steps.push({ name: p.milk ? "注入奶泡" : "注入热水", dur: 3, tempTo: p.milk ? 62 : p.water.temp });
+  if (p.milk && p.milkOrder !== "milk_first") steps.push(milk);
+  if (p.water) steps.push({ name: "注入热水", dur: 3, tempTo: p.water.temp });
   steps.push({ name: "退渣", dur: 1.6, tempTo: p.temp - 6 });
   return steps;
 }
@@ -438,11 +710,12 @@ function renderBrewHeading(drink) {
     drink: drink.name,
     kind: [` · ${drink.cn}`, drink.key.startsWith("custom-") ? " · Custom" : ""],
   });
-  I18N.text($("#brew-bean"), "当前豆子 · {bean}", { bean: beanNameForLanguage(beanOf(drink.bean)) });
+  I18N.text($("#brew-bean"), "当前豆子 · {bean}", { bean: beanNameForLanguage(brewBean(drink)) });
 }
 
 function startBrew(drink) {
   if (realJob) return resumeBrew();
+  drink = drinkFromCup(snapshotCup(drink));
   $("#bm-temp-label").textContent = "温度";
   $("#bm-clock").textContent = "时间";
   $("#bm-progress").hidden = true;
@@ -454,7 +727,8 @@ function startBrew(drink) {
   $("#brew-tag").textContent = "模拟数据";
   $("#btn-brew-cancel").textContent = "取消";
   $("#brew-bar").style.width = "0";
-  $("#bm-temp").textContent = MACHINE.boiler.current.toFixed(1) + "°C";
+  $("#bm-temp").textContent = filterBrewKind(p) ? "—" : MACHINE.boiler.current.toFixed(1) + "°C";
+  $("#cup-fill").style.opacity = "0";
   $("#bm-time").textContent = "00:00";
   overlay.classList.add("open", "brewing");
   overlay.setAttribute("aria-hidden", "false");
@@ -474,24 +748,22 @@ function startBrew(drink) {
     measure.setAttribute("d", curvePath);
     curveLen = measure.getTotalLength ? measure.getTotalLength() : 1000;
   }
-  svg.innerHTML = `
+  svg.innerHTML = p.stages ? `
     ${[3, 6, 9, 12].map((v) => {
       const y = H - PAD - (v / 12) * (H - PAD * 2);
       return `<line x1="${PAD}" y1="${y}" x2="${W - PAD}" y2="${y}" stroke="#eee9e1" stroke-width="1"/>
               <text x="${PAD - 8}" y="${y + 4}" font-size="11" fill="#c4bcb0" text-anchor="end">${v}</text>`;
     }).join("")}
-    ${p.stages ? `
-      <path d="${curvePath}" fill="none" stroke="#d8d0c2" stroke-width="2"/>
+    <path d="${curvePath}" fill="none" stroke="#d8d0c2" stroke-width="2"/>
       <path id="brew-live" d="${curvePath}" fill="none" stroke="${drink.accent}" stroke-width="3" stroke-linecap="round"
-        stroke-dasharray="${curveLen}" stroke-dashoffset="${curveLen}"/>` : `
-      <text x="${W / 2}" y="${H / 2}" font-size="14" fill="#a0a0a0" text-anchor="middle" letter-spacing="4">COLD BREW · 冰酿曲线待接入</text>`}
-    <text x="${W - PAD}" y="${H - 8}" font-size="10" fill="#c4bcb0" text-anchor="end">bar</text>`;
+        stroke-dasharray="${curveLen}" stroke-dashoffset="${curveLen}"/>
+    <text x="${W - PAD}" y="${H - 8}" font-size="10" fill="#c4bcb0" text-anchor="end">bar</text>` : "";
 
   let elapsed = 0, acc = 0, cur = 0, temp = MACHINE.boiler.current;
   const extIdx = steps.findIndex((s) => s.curveDraw);
   const t0 = performance.now();
 
-  clearInterval(brewTimer);
+  stopSimulation();
   brewTimer = setInterval(() => {
     elapsed = (performance.now() - t0) / 1000;
     const mm = String(Math.floor(elapsed / 60)).padStart(2, "0");
@@ -504,28 +776,33 @@ function startBrew(drink) {
     const prog = Math.min(1, (elapsed - acc) / st.dur);
     $("#bm-step").textContent = `${st.name} ${cur + 1}/${steps.length}`;
 
-    const from = cur === 0 ? MACHINE.boiler.current : steps[cur - 1].tempTo;
-    temp = from + (st.tempTo - from) * prog;
-    $("#bm-temp").textContent = temp.toFixed(1) + "°C";
+    if (Number.isFinite(st.tempTo)) {
+      const from = cur === 0 ? MACHINE.boiler.current : steps[cur - 1].tempTo ?? st.tempTo;
+      temp = from + (st.tempTo - from) * prog;
+      $("#bm-temp").textContent = temp.toFixed(1) + "°C";
+    } else {
+      $("#bm-temp").textContent = "—";
+    }
 
     const live = $("#brew-live");
     if (live && cur === extIdx) {
       const draw = Math.min(1, prog * 1.15);
       live.style.strokeDashoffset = curveLen * (1 - draw);
     }
-    if (cur === extIdx) $("#cup-fill").style.opacity = Math.min(0.85, prog * 1.2);
+    if (cur === extIdx || st.pouring) $("#cup-fill").style.opacity = Math.min(0.85, prog * 1.2);
 
     if (elapsed >= total) {
       clearInterval(brewTimer);
       $("#bm-step").textContent = "完成";
       window.I18N?.refresh($("#brew-overlay"));
-      setTimeout(() => { overlay.classList.remove("open", "brewing"); showDone(drink, elapsed); }, 700);
+      brewDoneTimer = setTimeout(() => { overlay.classList.remove("open", "brewing"); showDone(drink, elapsed); }, 700);
     }
   }, 90);
 }
 
 $("#btn-brew-cancel").addEventListener("click", () => {
-  clearInterval(brewTimer);
+  if ($("#brew-overlay").classList.contains("open")) beanDebug("background", realJob);
+  stopSimulation();
   $("#brew-resume").hidden = !realJob;
   $("#brew-overlay").classList.remove("open", "brewing");
   $("#brew-overlay").setAttribute("aria-hidden", "true");
@@ -534,44 +811,63 @@ $("#btn-brew-cancel").addEventListener("click", () => {
 /* ============ 真机冲煮（经桥接队列） ============ */
 let realJob = null;
 
-const RECIPE_KEY_MAP = { coldbrew: "cold_brew" };
+function snapshotCup(drink) {
+  const bean = beanOf(drink.bean) || currentBean();
+  return {
+    drink: drink.key, bean: bean.id, beanName: bean.name, beanPersonal: !!bean.personal,
+    name: drink.name, cn: drink.cn, cardType: drink.cardType || drink.key,
+    recipe: JSON.parse(JSON.stringify(drink.params)),
+  };
+}
+
+function drinkFromCup(cup) {
+  const card = drinkTemplateOf(cup.cardType) || DRINKS[0];
+  return {
+    key: cup.drink, name: cup.name, cn: cup.cn, cover: card.cover, accent: card.accent,
+    bean: cup.bean, beanSnapshot: { name: cup.beanName, personal: cup.beanPersonal }, params: cup.recipe ?? {},
+    confirmedRecipe: cup.confirmedRecipe,
+  };
+}
+
+function brewBean(drink) {
+  return drink.beanSnapshot || beanOf(drink.bean);
+}
 
 function fmtTime(sec) {
   sec = Math.max(0, Math.floor(sec || 0));
   return `${String(Math.floor(sec / 60)).padStart(2, "0")}:${String(sec % 60).padStart(2, "0")}`;
 }
 
-/* 把饮品参数映射为 coffeebuddy 自定义配方（菜单饮品走 recipe_key 更稳） */
-function customRecipeFromParams(p) {
-  if (!p.stages) return null;
-  // 机器硬校验：浓缩阶段总水量 = 目标液重 + 2 × 粉量（咖啡粉吸水肿胀补偿）。
-  // 以压力曲线各段为准，把差值并入最后一段，再反推目标液重，保证配方必过校验。
-  const required = p.yield + p.grams * 2;
-  const stages = p.stages.map((s) => ({ ...s }));
-  const sum0 = stages.reduce((a, s) => a + s.vol, 0);
-  if (stages.length && sum0 !== required) {
-    const last = stages[stages.length - 1];
-    last.vol = Math.max(5, last.vol + (required - sum0));
-  }
-  const yieldMl = stages.reduce((a, s) => a + s.vol, 0) - p.grams * 2;
-  const steps = [
-    { step: 1, action: "grind_beans", params: { grams: p.grams, grind_level: p.grind } },
-    {
-      step: 2, action: "brew_espresso",
-      params: {
-        stages: stages.map((s) => ({
-          pressure: s.p, volume_ml: s.vol, temperature: s.temp ?? p.temp,
-          ...(s.rest ? { rest_seconds: s.rest, timeout_seconds: s.rest + 20 } : {}),
-        })),
-      },
-      target_coffee_yield_ml: yieldMl,
+/* 把饮品参数映射为 coffeebuddy 结构化配方。 */
+function customRecipeFromParams(p, recipeName = "CoffeeLab Custom") {
+  if (p.coldBrew || p.drip) return filterBrewRecipe(p);
+  const total = stageWater(p.stages);
+  const target = total - 2 * p.grams;
+  if (!Number.isFinite(target) || target <= 0
+      || (Number.isFinite(p.yield) && Math.abs(p.yield - target) > 1e-6)) return null;
+  const extraction = {
+    action: "brew_espresso",
+    params: {
+      stages: p.stages.map((s) => ({
+        pressure: s.p, volume_ml: s.vol, temperature: s.temp ?? p.temp,
+        ...(s.rest ? { rest_seconds: s.rest, timeout_seconds: s.rest + 20 } : {}),
+      })),
     },
+    target_coffee_yield_ml: target,
+  };
+  const milk = p.milk && { action: "make_milk_foam", params: {
+    volume_ml: p.milk.vol, ...(p.milk.density ? { foam_density: p.milk.density } : {}), temperature: p.milk.temp ?? 60,
+  } };
+  const steps = [
+    { action: "grind_beans", params: { grams: p.grams, grind_level: p.grind } },
+    ...(milk && p.milkOrder === "milk_first" ? [milk] : []),
+    extraction,
+    ...(milk && p.milkOrder !== "milk_first" ? [milk] : []),
+    ...(p.water ? [{ action: "dispense_hot_water", params: { volume_ml: p.water.vol, temperature: p.water.temp ?? 88 } }] : []),
+    { action: "eject_grounds", params: {} },
   ];
-  let n = 3;
-  if (p.milk) steps.push({ step: n++, action: "make_milk_foam", params: { volume_ml: p.milk.vol, ...(p.milk.density ? { foam_density: p.milk.density } : {}), temperature: 60 } });
-  if (p.water) steps.push({ step: n++, action: "dispense_hot_water", params: { volume_ml: p.water.vol, temperature: p.water.temp || 88 } });
-  steps.push({ step: n, action: "eject_grounds", params: {} });
-  return { recipe_name: "CoffeeLab Custom", description: "CoffeeBuddy Lab 仪表盘配方", steps };
+  return { recipe_name: recipeName, description: "CoffeeBuddy Lab 仪表盘配方",
+    steps: steps.map((item, i) => ({ step: i + 1, ...item })) };
 }
 
 let confirmResolve = null;
@@ -588,6 +884,16 @@ const brewErrors = {
   recipe: "配方不可用，请检查参数", rejected: "配方不可用，请检查参数", not_ready: "设备未就绪",
   rate_limited: "请求过于频繁，请稍后再试",
 };
+const prepareBrewErrors = {
+  ...brewErrors,
+  capability_unsupported: "这台咖啡机不支持当前配方参数",
+  invalid_params: brewErrors.recipe,
+  device_not_ready: brewErrors.not_ready,
+  proposal_expired: brewErrors.expired,
+  connection: "无法获取方案，请检查 CoffeeBuddy 连接",
+  panel_outdated: "页面与本地服务版本不匹配，请重启本地服务并刷新页面。",
+  prepare_failed: "未能生成冲煮方案，请稍后再试",
+};
 const brewRequest = (action, body, timeout = 30000) => fetch("/api/brew/" + action, {
   method: "POST", signal: AbortSignal.timeout(timeout), headers: { "Content-Type": "application/json" },
   body: JSON.stringify(body),
@@ -600,11 +906,13 @@ function discardPreview(token) {
 function localizedSummary(summary) {
   return summary.replace(/; /g, "\n")
     .replace(/Grind: ([\d.]+) g, level (\d+)/gi, "研磨 $1 g · 刻度 $2")
+    .replace(/Espresso: target coffee yield ([\d.]+) ml, water input ([\d.]+) ml(?:, (\d+) stages?)?/gi,
+      (_, yieldMl, waterMl, stages) => `浓缩目标液重 ${yieldMl} ml · 进水 ${waterMl} ml${stages ? ` · ${stages} 段萃取` : ""}`)
     .replace(/Espresso: water input ([\d.]+) ml, (\d+) stages?/gi, "浓缩进水 $1 ml · $2 段萃取")
     .replace(/Eject grounds/gi, "排渣");
 }
 
-function askRealConfirm(drink) {
+function askRealConfirm(drink, cup = snapshotCup(drink)) {
   confirmReturnFocus = document.activeElement;
   const button = $("#confirm-accept"), overlay = $("#confirm-overlay");
   button.disabled = true;
@@ -622,25 +930,48 @@ function askRealConfirm(drink) {
     button.disabled = true;
     I18N.text($("#confirm-text"), message);
   };
+  const builtInLungo = drink === drinkTemplateOf("lungo");
+  const useRecipe = builtInLungo || cup.drink.startsWith("custom-") || !!filterBrewKind(cup.recipe);
+  const recipe = useRecipe ? customRecipeFromParams(cup.recipe, builtInLungo ? "CoffeeLab Lungo" : undefined) : null;
+  if (useRecipe && !recipe) {
+    fail("阶段进水、粉量和液重需要核对，请在调节页确认参数并保存。");
+    return choice;
+  }
   brewRequest("prepare", {
-    version: connectionVersion, deviceId: MACHINE.id, drinkKey: drink.key, name: drink.name, cn: drink.cn,
-    recipeKey: drink.key.startsWith("custom-") ? null : RECIPE_KEY_MAP[drink.key] || drink.key,
-    recipe: drink.key.startsWith("custom-") ? customRecipeFromParams(drink.params) : null,
+    version: connectionVersion, deviceId: MACHINE.id, drinkKey: cup.drink, cup,
+    recipeKey: useRecipe ? null : cup.drink,
+    recipe,
+    ...(builtInLungo ? { builtInRecipe: "lungo" } : {}),
   }).then(data => {
-    if (dialog !== confirmResolve) return discardPreview(data.token);
-    if (!data.ok || !data.token || !data.machine || !data.summary) {
-      return fail(brewErrors[data.error] || "无法获取方案，请检查 CoffeeBuddy 连接");
+    if (dialog !== confirmResolve) return discardPreview(data?.token);
+    if (!data?.ok || !data.token || !data.machine || !data.summary) {
+      const code = data?.error;
+      return fail(typeof code === "string" && Object.hasOwn(prepareBrewErrors, code)
+        ? prepareBrewErrors[code] : prepareBrewErrors.prepare_failed);
+    }
+    if (data.cupVersion !== 2 || !["menu", "structured"].includes(data.confirmedRecipe?.source)
+        || !data.confirmedRecipe.params) {
+      discardPreview(data.token);
+      return fail(prepareBrewErrors.panel_outdated);
     }
     const ms = data.expiresAt * 1000 - Date.now();
     if (!(ms > 0)) return fail(brewErrors.expired);
     dialog.token = data.token;
     dialog.timer = setTimeout(() => fail(brewErrors.expired), ms);
+    dialog.confirmedRecipe = data.confirmedRecipe;
+    const rows = targetRows(dialog.confirmedRecipe);
     const summary = String(data.summary);
     I18N.text($("#confirm-text"), "{machine} · {drink}\n\n{summary}\n\n请将杯子放在出液口下方。确认后立即启动本杯。", {
-      machine: data.machine, drink: drink.name, summary: [localizedSummary(summary), summary.replace(/; /g, "\n")],
+      machine: data.machine, drink: cup.name, summary: [
+        `${localizedSummary(summary)}\n\n${targetText(rows, "zh")}`,
+        `${summary.replace(/; /g, "\n")}\n\n${targetText(rows, "en")}`,
+      ],
     });
     button.disabled = false;
-  }).catch(() => fail("无法获取方案，请检查 CoffeeBuddy 连接"));
+  }, error => {
+    const connectionFailed = error instanceof TypeError || ["TimeoutError", "AbortError"].includes(error?.name);
+    fail(connectionFailed ? prepareBrewErrors.connection : prepareBrewErrors.prepare_failed);
+  }).catch(() => fail(prepareBrewErrors.prepare_failed));
   return choice;
 }
 
@@ -654,7 +985,7 @@ function settleRealConfirm(value) {
   $("#confirm-overlay").classList.remove("open");
   $("#confirm-overlay").setAttribute("aria-hidden", "true");
   if (!value) discardPreview(resolve.token);
-  resolve(value ? resolve.token : null);
+  resolve(value ? { token: resolve.token, confirmedRecipe: resolve.confirmedRecipe } : null);
   confirmReturnFocus?.focus();
 }
 
@@ -685,34 +1016,66 @@ function showToast(message) {
 async function brewReal(drink) {
   if (realJob) return resumeBrew();
   if (confirmResolve) return;
-  const token = await askRealConfirm(drink);
-  if (!token) return;
-  const job = { id: crypto.randomUUID(), drink, confirmed: Date.now() / 1000 };
-  realJob = job;
-  closeSpread(true);
-  $("#machine-trigger").disabled = true;
-  $("#machine-trigger").title = "当前冲煮完成后可切换机器";
-  closeMachineMenu();
-  renderBrewHeading(drink);
-  $("#btn-brew-cancel").textContent = "后台运行";
-  updateRealOverlay(job, { state: "sending" });
-  resumeBrew();
+  if (drink.params.coldBrew || drink.params.drip) {
+    const error = filterBrewError(drink.params);
+    if (error) return showToast(error);
+  }
+  const cup = snapshotCup(drink);
+  const selection = await askRealConfirm(drink, cup);
+  if (!selection) return;
+  const { token, confirmedRecipe } = selection;
+  const job = { id: crypto.randomUUID(), drink: drinkFromCup({ ...cup, confirmedRecipe }), confirmed: Date.now() / 1000 };
+  try { localStorage.setItem("coffeelab_pending_brew_" + job.id, "1"); } catch {}
+  trackRealBrew(job, "sending");
 
   try {
     const data = await brewRequest("confirm", {
       id: job.id, token, confirmedAt: job.confirmed, cupPlaced: true, start: true,
     }, 8000);
     if (!data.ok) {
-      releaseJob();
+      releaseJob(job);
       $("#btn-brew-cancel").click();
       showToast(brewErrors[data.error] || "确认失败，请重新核对方案");
       return;
     }
+    job.recipeAccepted = true;
   } catch {
     // 响应丢失时只按原 ID 查询，绝不重新提交。
     updateRealOverlay(job, { state: "unknown" });
   }
   pollReal(job);
+}
+
+function trackRealBrew(job, state) {
+  stopSimulation();
+  realJob = job;
+  beanDebug("track", job, state === "unknown");
+  closeSpread(true);
+  $("#machine-trigger").disabled = true;
+  $("#machine-trigger").title = "当前冲煮完成后可切换机器";
+  closeMachineMenu();
+  renderBrewHeading(job.drink);
+  $("#btn-brew-cancel").textContent = "后台运行";
+  updateRealOverlay(job, { state });
+  job.displayTimer = setInterval(() => job.drawTelemetry(), 250);
+  resumeBrew();
+}
+
+async function restoreRealBrew() {
+  try {
+    const response = await fetch("/api/brew/current", {
+      cache: "no-store", signal: AbortSignal.timeout(4000),
+    });
+    const data = await response.json();
+    if (!response.ok || !data.ok || !data.cup || realJob) return false;
+    if (data.state === "done" && localStorage.getItem("coffeelab_pending_brew_" + data.id) !== "1") return false;
+    const job = { id: data.id, drink: drinkFromCup(data.cup), confirmed: data.confirmed, recipeAccepted: true };
+    trackRealBrew(job, "unknown");
+    void pollReal(job);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function resumeBrew() {
@@ -722,11 +1085,15 @@ function resumeBrew() {
 }
 $("#brew-resume").addEventListener("click", resumeBrew);
 
-function releaseJob() {
+function releaseJob(job) {
+  if (realJob !== job) return false;
+  clearInterval(job.displayTimer);
+  try { localStorage.removeItem("coffeelab_pending_brew_" + job.id); } catch {}
   realJob = null;
   $("#brew-resume").hidden = true;
   $("#machine-trigger").disabled = false;
   $("#machine-trigger").title = "";
+  return true;
 }
 
 const brewPhases = {
@@ -740,8 +1107,29 @@ const brewPhases = {
 const brewActions = {
   grind_beans: "研磨中", pre_infusion: "预浸中", brew_espresso: "萃取中",
   steam_preheat: "蒸汽准备中", steaming: "蒸汽阶段", make_milk_foam: "打奶泡中", dispense_hot_water: "注热水中", eject_grounds: "排渣中",
-  cold_brew: "冷萃中", preheating: "锅炉预热中",
+  cold_brew: "冷萃中", brew_cold_brew: "冷萃中", drip_coffee: "滴滤中", brew_drip_coffee: "滴滤中", preheating: "锅炉预热中",
 };
+
+function localCompletionTime(status) {
+  const end = status.at;
+  if (!Number.isFinite(end) || end <= 0) return null;
+  const { firstWork, confirmed } = status.timeline || {};
+  if (Number.isFinite(firstWork) && firstWork > 0 && firstWork <= end
+      && (!Number.isFinite(confirmed) || confirmed <= firstWork)) {
+    return { seconds: end - firstWork, basis: "first_work" };
+  }
+  if (Number.isFinite(confirmed) && confirmed > 0 && confirmed <= end) {
+    return { seconds: end - confirmed, basis: "confirmation" };
+  }
+  return null;
+}
+
+function completedLocalTimeLabel(localTime) {
+  if (!Number.isFinite(localTime?.seconds) || localTime.seconds < 0) return null;
+  if (localTime.basis === "first_work") return "本机计时 · 首次工作至完成";
+  if (localTime.basis === "confirmation") return "本机计时 · 确认至完成";
+  return null;
+}
 
 function updateRealOverlay(job, s, disconnected = false) {
   const now = Date.now() / 1000;
@@ -773,25 +1161,70 @@ function updateRealOverlay(job, s, disconnected = false) {
     I18N.text($("#bm-step"), label);
   }
   I18N.text($("#brew-tag"), tag);
-  I18N.text($("#bm-temp-label"), s.tempSource === "boiler" ? "锅炉温度" : "温度");
-  $("#bm-temp").textContent = !stale && Number.isFinite(s.temp) ? s.temp.toFixed(1) + "°C" : "—";
-  const end = stale || failed || done ? s.at : now;
   const workStart = t.firstWork ?? (working ? (job.firstWork ??= s.at || now) : job.firstWork);
   const hasWork = workStart != null && !heating;
   const start = steam || frothing ? (t.actions?.[action] ?? s.at) :
     finishing ? (t[state] ?? s.at) : hasWork ? workStart :
     heating ? (t.preheating ?? (job.heating ??= s.at || now)) : job.confirmed;
   const duration = Number.isFinite(s.elapsed) && s.elapsed >= 0 ? s.elapsed : null;
-  let elapsed = end - start;
-  if (working && !steam && !frothing && duration != null && s.at != null && t.firstWork != null) {
-    elapsed = duration + Math.max(0, end - s.at);
-  }
-  if (done) elapsed = duration;
+  const localTime = done && duration === null ? localCompletionTime(s) : null;
+  const localTimeLabel = completedLocalTimeLabel(localTime);
   const clock = steam ? "蒸汽用时" : frothing ? "奶泡用时" :
     state === "cleaning" ? "清洁用时" : state === "awaiting_completion" ? "等待时间" :
     heating ? "预热用时" : hasWork || done ? "工作用时" : "等待时间";
-  I18N.text($("#bm-clock"), clock);
-  $("#bm-time").textContent = Number.isFinite(elapsed) ? fmtTime(elapsed) : "—";
+
+  const monotonic = performance.now();
+  const continuing = working && !steam && !frothing && duration !== null && Number.isFinite(s.at) && t.firstWork != null;
+  const estimate = continuing ? duration + Math.max(0, now - s.at) : Math.max(0, now - (start ?? job.confirmed));
+  const anchor = job.clockAnchor;
+  const advancesClock = continuing && anchor && s.at > anchor.sampleAt
+    && estimate > anchor.seconds + (monotonic - anchor.at) / 1000;
+  if (anchor?.phase !== clock || advancesClock) {
+    job.clockAnchor = { phase: clock, seconds: estimate, at: monotonic, sampleAt: s.at ?? -Infinity };
+  }
+
+  const sample = s.temperatureSample;
+  if (Number.isFinite(sample?.value) && Number.isFinite(sample.reported_at)
+      && ["boiler", "progress"].includes(sample.source)
+      && sample.reported_at > (job.temperature?.reported_at ?? -Infinity)) {
+    const age = now - sample.reported_at;
+    // Re-reading an unchanged sample never moves its expiration.
+    job.temperature = { ...sample, expiresAt: monotonic + (age >= 0 && age < 20 ? (20 - age) * 1000 : 0) };
+  }
+
+  const localTiming = disconnected || state === "unknown" || state === "uncertain";
+  const expiresAt = Number.isFinite(s.at)
+    ? monotonic + Math.max(0, 20 - Math.max(0, now - s.at)) * 1000 : null;
+  job.drawTelemetry = () => {
+    const tick = performance.now();
+    const useLocalLabel = !done && !failed && (stale || localTiming || (expiresAt !== null && tick >= expiresAt));
+    const clockLabel = localTimeLabel ?? (useLocalLabel ? "本机计时 · {clock}" : clock);
+    if (job.clockLabel !== clockLabel || job.clockPhase !== clock) {
+      job.clockLabel = clockLabel;
+      job.clockPhase = clock;
+      I18N.text($("#bm-clock"), clockLabel, { clock: [clock, I18N.t(clock, "en")] });
+    }
+    const active = job.clockAnchor;
+    const elapsed = done ? (duration ?? localTime?.seconds) : failed ? s.at - start : active.seconds + (tick - active.at) / 1000;
+    const clockValue = Number.isFinite(elapsed) ? fmtTime(elapsed) : "—";
+    const clockElement = $("#bm-time");
+    if (clockElement.textContent !== clockValue) clockElement.textContent = clockValue;
+
+    const lastTemperature = job.temperature;
+    const temperature = !done && !failed && !localTiming && lastTemperature
+      && sample?.reported_at === lastTemperature.reported_at && tick < lastTemperature.expiresAt
+      ? lastTemperature : null;
+    const tempLabel = temperature?.source === "boiler" ? "锅炉温度" : "温度";
+    if (job.tempLabel !== tempLabel) {
+      job.tempLabel = tempLabel;
+      I18N.text($("#bm-temp-label"), tempLabel);
+    }
+    const tempValue = temperature ? temperature.value.toFixed(1) + "°C" : "—";
+    const tempElement = $("#bm-temp");
+    if (tempElement.textContent !== tempValue) tempElement.textContent = tempValue;
+  };
+  job.drawTelemetry();
+  if (done || failed) clearInterval(job.displayTimer);
 
   // 缺少总进度时只显示已回报的步骤。完成回执前不显示 100%。
   const hasProgress = working && !stale && Number.isFinite(s.progress) && s.progress >= 0 && s.progress <= 1;
@@ -802,13 +1235,14 @@ function updateRealOverlay(job, s, disconnected = false) {
   $("#brew-bar").style.width = (done ? 100 : percent) + "%";
   if (done) {
     setTimeout(() => {
-      releaseJob();
+      if (!releaseJob(job)) return;
       $("#btn-brew-cancel").click();
-      showDone(job.drink, duration);
+      showDone(job.drink, duration, { localTime, at: Number.isFinite(s.at) ? s.at * 1000 : undefined });
+      void refreshBrewHistory(job);
     }, 650);
   } else if (failed) {
     resumeBrew();
-    releaseJob();
+    releaseJob(job);
     $("#btn-brew-cancel").textContent = "关闭";
   }
   return done || failed;
@@ -843,13 +1277,16 @@ async function pollReal(job) {
 /* ============ 完成卡 & 分享 ============ */
 function recipeJSON(drink) {
   return JSON.stringify({
-    app: "coffeebuddy-lab", v: 1, drink: drink.name, cn: drink.cn,
-    bean: beanOf(drink.bean).name, params: drink.params,
+    app: "coffeebuddy-lab", v: drink.confirmedRecipe ? 2 : 1, drink: drink.name, cn: drink.cn,
+    bean: brewBean(drink).name,
+    ...(drink.confirmedRecipe || { params: filterParamsForDisplay(drink.params) }),
   });
 }
 
-function showDone(drink, elapsed, { record = true } = {}) {
-  if (record) void recordBeanBrew(drink, elapsed);
+let completedDrink;
+
+function showDone(drink, elapsed, { localTime = null, at } = {}) {
+  completedDrink = drink;
   const p = drink.params;
   $("#done-overlay").classList.add("open");
   $("#done-overlay").setAttribute("aria-hidden", "false");
@@ -857,18 +1294,27 @@ function showDone(drink, elapsed, { record = true } = {}) {
   $("#done-name").textContent = drink.name;
   $("#done-cn").textContent = `${drink.cn} · 萃取完成 · ${p.note || "风味峰值"}`;
 
-  const water = p.stages ? p.stages.reduce((a, s) => a + s.vol, 0) : p.coldBrew.vol;
+  const kind = filterBrewKind(p);
+  const knownElapsed = Number.isFinite(elapsed) && elapsed >= 0;
+  const localTimeLabel = knownElapsed ? null : completedLocalTimeLabel(localTime);
+  const displayElapsed = localTimeLabel ? localTime.seconds : knownElapsed ? elapsed : null;
   const rows = [
     ["BEAN 咖啡豆", ""],
-    ["DOSE 粉量", `${p.grams} g · 刻度 ${p.grind}`],
-    ["PROFILE 压力", p.stages ? p.stages.map((s) => s.p).join(" - ") + " bar" : `${p.coldBrew.vol}ml 冷萃`],
-    ["TEMP 水温", `${p.temp} °C`],
-    ["TIME 用时", Number.isFinite(elapsed) ? `${elapsed.toFixed(1)} s` : "—"],
+    ...(drink.confirmedRecipe ? targetRows(drink.confirmedRecipe) : [
+      ["SOURCE 配方来源", drink.beanSnapshot || drink.legacyRecipe ? "历史保存参数" : "模拟演示参数"],
+      ...(kind ? filterSpecRows(p, kind) : [
+        ["DOSE 粉量", `${targetValue(p.grams, " g")} · ${targetValue(p.grind)}`],
+        ["PROFILE 压力", p.stages?.length ? p.stages.map((s) => s.p).join(" - ") + " bar" : "—"],
+        ["TEMP 水温", targetValue(p.temp, " °C")],
+      ]),
+    ]),
+    [localTimeLabel ?? "TIME 用时",
+      Number.isFinite(displayElapsed) ? `${displayElapsed.toFixed(1)} s` : "—"],
     ["DATE 日期", ""],
   ];
   $("#done-spec").innerHTML = rows.map(([k, v]) => `<tr><td>${k}</td><td>${escapeHTML(v)}</td></tr>`).join("");
-  I18N.text($("#done-spec td:nth-child(2)"), "{bean}", { bean: beanNameForLanguage(beanOf(drink.bean)) });
-  const date = new Date();
+  I18N.text($("#done-spec td:nth-child(2)"), "{bean}", { bean: beanNameForLanguage(brewBean(drink)) });
+  const date = at === undefined ? new Date() : new Date(at);
   I18N.text($("#done-spec tr:last-child td:last-child"), "{date}", {
     date: [date.toLocaleDateString("zh-CN"), date.toLocaleDateString("en-US")],
   });
@@ -888,16 +1334,17 @@ $("#btn-done-close").addEventListener("click", () => {
   warmDrinksConnection();
 });
 $("#btn-copy-recipe").addEventListener("click", async (e) => {
-  await navigator.clipboard.writeText(JSON.stringify(JSON.parse(recipeJSON(currentDrink)), null, 2));
+  await navigator.clipboard.writeText(JSON.stringify(JSON.parse(recipeJSON(completedDrink)), null, 2));
   e.target.textContent = "已复制 ✓";
   setTimeout(() => (e.target.textContent = "复制配方 JSON"), 1500);
 });
 $("#btn-share").addEventListener("click", async () => {
-  const name = currentDrink.name;
-  const spec = specLine(currentDrink.params);
+  const name = completedDrink.name;
+  const spec = completedDrink.confirmedRecipe ? targetText(targetRows(completedDrink.confirmedRecipe), I18N.current)
+    : I18N.t(specLine(completedDrink.params));
   const english = I18N.current === "en";
   const title = english ? `${name} brew recipe` : `${name} 冲煮配方`;
-  const text = `${title} — ${I18N.t(spec)}\n\n${recipeJSON(currentDrink)}`;
+  const text = `${title}\n${spec}\n\n${recipeJSON(completedDrink)}`;
   if (navigator.share) {
     try { await navigator.share({ title, text }); } catch {}
   } else {
@@ -915,8 +1362,11 @@ function renderRecent() {
     row.innerHTML = `<span class="recent-empty">还没有记录 —— 点一张卡片，冲第一杯。</span>`;
     return;
   }
-  row.innerHTML = log.slice(0, 6).map((e, index) => {
-    const d = DRINKS.find((x) => x.key === e.drink);
+  const entries = log.slice(0, 6).map((entry) => ({
+    entry, drink: typeof entry.beanName === "string" ? drinkFromCup(entry) :
+      DRINKS.find((drink) => drink.key === entry.drink) || drinkTemplateOf(entry.drink),
+  }));
+  row.innerHTML = entries.map(({ entry: e, drink: d }, index) => {
     const t = new Date(e.at);
     return `<button class="recent-chip" data-index="${index}">
       <img src="${d ? d.cover : "assets/cover_espresso.jpg"}" alt="">
@@ -925,12 +1375,13 @@ function renderRecent() {
     </button>`;
   }).join("");
   $$(".recent-chip").forEach((c) => c.addEventListener("click", () => {
-    const entry = log[Number(c.dataset.index)];
-    const drink = DRINKS.find((item) => item.key === entry.drink);
-    if (drink) showDone({
+    const { entry, drink } = entries[Number(c.dataset.index)];
+    if (!drink) return;
+    const saved = drink.beanSnapshot ? drink : {
       ...drink, bean: beanOf(entry.bean) ? entry.bean : drink.bean,
-      name: entry.name, params: entry.recipe || drink.params,
-    }, entry.elapsed, { record: false });
+      name: entry.name, params: entry.recipe || {}, legacyRecipe: true,
+    };
+    showDone(saved, entry.elapsed, { localTime: entry.localElapsed, at: entry.at });
   }));
 }
 
@@ -1170,9 +1621,9 @@ BeanPack.bind();
 /* ============ 参数编辑器 ============ */
 const lab = {
   grams: 12, grind: 4, temp: 93, nodes: [], yield: 30, source: "espresso",
-  hasMilk: false, milkLocked: true, hasWater: false, isColdBrew: false,
+  hasMilk: false, milkLocked: true, hasWater: false, filterKind: null,
   milkVol: 0, milkDensity: 2, waterVol: 150, waterTemp: 88,
-  coldVol: 200, coldMinutes: 8,
+  filterVol: 200, preEnabled: false, preVol: 20, preRest: 10,
 };
 
 function normalizePressure(value, index) {
@@ -1181,23 +1632,88 @@ function normalizePressure(value, index) {
   return Math.min(machineMax, Math.max(min, Math.round(value)));
 }
 
-function loadIntoLab(drink) {
-  const p = drink.params;
+function editorRecipe(drink) {
+  const saved = drink.params;
+  const background = realJob?.recipeAccepted && realJob.drink.key === drink.key ? realJob.drink : null;
+  const entry = Object.values(PersonalLibrary.all("history"))
+    .filter(item => item.drink === drink.key && item.confirmedRecipe)
+    .sort((a, b) => b.at - a.at)[0];
+  const plan = background?.confirmedRecipe ?? entry?.confirmedRecipe;
+  const captured = background?.params ?? entry?.recipe;
+  const kind = filterBrewKind(saved);
+  const method = kind === "coldBrew" ? "cold_brew" : kind === "drip" ? "drip_coffee" : "espresso";
+  if (!plan || !Object.keys(plan.params).length || (plan.method && plan.method !== method)
+      || (drink.key.startsWith("custom-") && JSON.stringify(captured) !== JSON.stringify(saved))) {
+    return { params: saved, fromPlan: false };
+  }
+  const reported = plan.params;
+  const params = { ...saved, grams: reported.grams ?? saved.grams, grind: reported.grind ?? saved.grind };
+  if (kind) {
+    const filter = reported[kind];
+    if (filter) {
+      const vol = filterIntegerIn(filter.vol, FILTER_LIMITS.volume) ? filter.vol : saved[kind].vol;
+      const pre = filter.preInfusion;
+      params[kind] = { ...saved[kind], vol };
+      if (pre && filterIntegerIn(pre.vol, [1, vol - 1]) && filterIntegerIn(pre.rest, FILTER_LIMITS.rest)) {
+        params[kind].preInfusion = pre;
+      }
+      if (kind === "drip" && filterIntegerIn(filter.temp, FILTER_LIMITS.temperature)) params.temp = filter.temp;
+    }
+    if (params.grams < FILTER_LIMITS.grams[0]) params.grams = saved.grams;
+  } else {
+    const stages = reported.stages;
+    const completeVolumes = Number.isFinite(stageWater(stages)) && stages.every(s => s.vol >= 5 && s.vol <= 200);
+    const matchesPresetLength = stages?.length === saved.stages?.length;
+    const completeControls = stages?.every(({ p, temp }, i) => p === normalizePressure(p, i) && temp >= 85 && temp <= 98);
+    if (!reported.preInfusion && stages && (matchesPresetLength || (completeVolumes && completeControls))) {
+      params.stages = stages.map((s, i) => {
+        const fallback = saved.stages[i];
+        return {
+          p: s.p === normalizePressure(s.p, i) ? s.p : fallback.p,
+          temp: s.temp >= 85 && s.temp <= 98 ? s.temp : fallback.temp ?? saved.temp,
+          vol: completeVolumes ? s.vol : fallback.vol,
+          rest: s.rest ?? fallback?.rest,
+        };
+      });
+      params.temp = params.stages.at(-1).temp;
+    }
+    params.yield = reported.yield;
+    if (reported.milk && (saved.milk || Number.isFinite(reported.milk.vol))) {
+      params.milk = { ...saved.milk, ...reported.milk };
+    }
+    if (reported.milkOrder) params.milkOrder = reported.milkOrder;
+    if (reported.water && (saved.water || Number.isFinite(reported.water.vol))) {
+      params.water = { ...saved.water, ...reported.water };
+    }
+  }
+  return { params, fromPlan: true };
+}
+
+function loadIntoLab(drink, inheritPlan = true) {
+  const { params: p, fromPlan } = inheritPlan ? editorRecipe(drink) : { params: drink.params, fromPlan: false };
+  lab.fromPlan = fromPlan;
+  lab.fromPreset = !fromPlan && !!drink.menuBaseline;
   lab.source = drink.key;
   lab.grams = p.grams; lab.grind = p.grind; lab.temp = p.temp;
   lab.nodes = p.stages ? p.stages.map((s, i) => ({ p: normalizePressure(s.p, i), vol: s.vol, rest: s.rest || 0, temp: s.temp ?? p.temp })) : [];
   lab.yield = p.yield;
-  if (lab.nodes.length) normalizeLabWater();
-  lab.hasMilk = !!p.milk;
-  lab.milkLocked = !p.milk && !drink.key.startsWith("custom");
-  lab.hasWater = !!p.water;
-  lab.isColdBrew = !!p.coldBrew;
+  lab.filterKind = filterBrewKind(p);
+  syncYieldFromWater();
+  lab.yieldDerived = lab.nodes.length > 0 && (!Number.isFinite(p.yield) || Math.abs(p.yield - lab.yield) > 1e-6);
+  lab.hasMilk = !lab.filterKind && !!p.milk;
+  lab.milkLocked = !!lab.filterKind || (!p.milk && !drink.key.startsWith("custom"));
+  lab.hasWater = !lab.filterKind && !!p.water;
   lab.milkVol = p.milk?.vol ?? 0;
   lab.milkDensity = p.milk?.density ?? 2;
+  lab.milkTemp = p.milk?.temp;
+  lab.milkOrder = p.milkOrder;
   lab.waterVol = p.water?.vol ?? 150;
   lab.waterTemp = p.water?.temp ?? 88;
-  lab.coldVol = p.coldBrew?.vol ?? 200;
-  lab.coldMinutes = p.coldBrew?.minutes ?? 8;
+  const filter = p[lab.filterKind];
+  lab.filterVol = filter?.vol ?? 200;
+  lab.preEnabled = !!filter?.preInfusion;
+  lab.preVol = filter?.preInfusion?.vol ?? 20;
+  lab.preRest = filter?.preInfusion?.rest ?? 10;
 }
 
 const SLIDERS = [
@@ -1208,16 +1724,15 @@ const SLIDERS = [
 ];
 
 function slidersForLab() {
-  let list = SLIDERS.map((s) => lab.isColdBrew && s.k === "temp"
-    ? { ...s, label: "冷萃水温", min: 0, max: 40 }
-    : s);
-  if (lab.isColdBrew) {
-    list = list.filter((s) => s.k !== "yield");
-    list.push(
-      { k: "coldVol", label: "冷萃水量", min: 100, max: 300, step: 10, unit: " ml" },
-      { k: "coldMinutes", label: "冷萃时间 TIME", min: 1, max: 24, step: 1, unit: " h" },
-    );
+  if (lab.filterKind) {
+    const spec = (k, label, [min, max], step, unit) => ({ k, label, min, max, step, unit });
+    return [
+      spec("grams", "粉量", FILTER_LIMITS.grams, 0.5, " g"),
+      spec("filterVol", "总进水量", FILTER_LIMITS.volume, 1, " ml"),
+      ...(lab.filterKind === "drip" ? [spec("temp", "水温", FILTER_LIMITS.temperature, 1, " °C")] : []),
+    ];
   }
+  const list = [...SLIDERS];
   list.push(
     { k: "milkVol", label: "牛奶", min: 0, max: 300, step: 10, unit: " ml", disabled: lab.milkLocked },
     { k: "milkDensity", label: "奶泡密度 FOAM", min: 1, max: 5, step: 1, unit: " / 5", disabled: lab.milkLocked },
@@ -1233,10 +1748,11 @@ let rotaryKey = "grams";
 let rotaryDragging = false;
 const ROTARY_START = 135;
 const ROTARY_SWEEP = 270;
-const ROTARY_COLORS = { milkVol: "#FFEFD2", grams: "#4F252E", temp: "#BFE7EA", yield: "#F47321", coldVol: "#F47321" };
+const ROTARY_COLORS = { milkVol: "#FFEFD2", grams: "#4F252E", temp: "#BFE7EA", yield: "#F47321", filterVol: "#F47321" };
 
 function rotaryRingKeys() {
-  return ["milkVol", "grams", "temp", lab.isColdBrew ? "coldVol" : "yield"];
+  if (lab.filterKind) return slidersForLab().map((s) => s.k);
+  return ["milkVol", "grams", "temp", "yield"];
 }
 
 function rotaryRadius(key) {
@@ -1304,11 +1820,19 @@ function setRotaryValue(raw) {
   if (!definition || definition.disabled) return;
   const stepped = definition.min + Math.round((raw - definition.min) / definition.step) * definition.step;
   const value = Math.min(definition.max, Math.max(definition.min, stepped));
-  if (definition.k === "yield" && !lab.isColdBrew) adjustLastStageForYield(value);
+  if (definition.k === "yield") adjustLastStageForYield(value);
   else {
     lab[definition.k] = value;
-    if (definition.k === "grams") syncYieldFromWater();
+    if (definition.k === "grams" && lab.nodes.length) {
+      syncYieldFromWater();
+      lab.yieldDerived = true;
+    }
+    if (definition.k === "temp" && lab.nodes.length) {
+      for (const node of lab.nodes) node.temp = value;
+      renderNodeVols();
+    }
   }
+  if (definition.k === "filterVol") $("#filter-pre-volume").max = Math.max(1, value - 1);
   renderLabReadout();
   updateRotaryDisplay();
   if (definition.k === "yield") {
@@ -1356,7 +1880,13 @@ function renderSliders() {
       </svg>
     </div>
     <div class="rotary-limits"><span id="rotary-min"></span><span id="rotary-max"></span></div>
-    ${lab.isColdBrew ? `<label class="cold-time-control">冷萃时间 <input id="cold-time-input" type="range" min="1" max="24" step="1" value="${lab.coldMinutes}"><b id="cold-time-value">${lab.coldMinutes} h</b></label>` : ""}` + (lab.milkLocked ? `<button class="slider-unlock" id="btn-unlock-milk" type="button">自定义奶泡（从 0 开始）</button>` : "");
+    ${lab.filterKind ? `<div class="filter-pre-controls">
+      <label><input type="checkbox" id="filter-pre-enable" ${lab.preEnabled ? "checked" : ""}>启用预浸</label>
+      <div id="filter-pre-fields" ${lab.preEnabled ? "" : "hidden"}>
+        <label>预浸水量 <input type="number" id="filter-pre-volume" min="1" max="${Math.max(1, lab.filterVol - 1)}" step="1" value="${Number(lab.preVol)}" required> ml</label>
+        <label>预浸静置 <input type="number" id="filter-pre-rest" min="${FILTER_LIMITS.rest[0]}" max="${FILTER_LIMITS.rest[1]}" step="1" value="${Number(lab.preRest)}" required> s</label>
+      </div>
+    </div>` : ""}` + (!lab.filterKind && lab.milkLocked ? `<button class="slider-unlock" id="btn-unlock-milk" type="button">自定义奶泡（从 0 开始）</button>` : "");
   updateRotaryDisplay();
 
   const ring = $("#rotary-ring");
@@ -1387,9 +1917,17 @@ function renderSliders() {
     event.preventDefault();
     setRotaryValue(next);
   });
-  $("#cold-time-input")?.addEventListener("input", (event) => {
-    lab.coldMinutes = +event.target.value;
-    $("#cold-time-value").textContent = `${lab.coldMinutes} h`;
+  $("#filter-pre-enable")?.addEventListener("change", (event) => {
+    lab.preEnabled = event.target.checked;
+    $("#filter-pre-fields").hidden = !lab.preEnabled;
+    renderLabReadout();
+  });
+  $("#filter-pre-volume")?.addEventListener("input", (event) => {
+    lab.preVol = event.target.valueAsNumber;
+    renderLabReadout();
+  });
+  $("#filter-pre-rest")?.addEventListener("input", (event) => {
+    lab.preRest = event.target.valueAsNumber;
     renderLabReadout();
   });
   $("#btn-unlock-milk")?.addEventListener("click", () => {
@@ -1500,10 +2038,11 @@ function renderNodeVols() {
       <div><small>温度</small><button data-detail="temp" data-d="-1">−</button><b>${current.temp ?? lab.temp}°C</b><button data-detail="temp" data-d="1">+</button></div>
       <div><small>静置</small><button data-detail="rest" data-d="-5">−</button><b>${current.rest || 0}s</b><button data-detail="rest" data-d="5">+</button></div>
     </div>` : "");
-  $$("#node-vols button[data-d]").forEach((b) => b.addEventListener("click", () => {
+  $$("#node-vols button[data-i]").forEach((b) => b.addEventListener("click", () => {
     const n = lab.nodes[+b.dataset.i];
     n.vol = Math.max(5, Math.min(200, n.vol + +b.dataset.d));
     syncYieldFromWater();
+    lab.yieldDerived = true;
     renderNodeVols(); renderEditor(); renderLabReadout(); updateRotaryDisplay();
   }));
   $$("#node-vols [data-select]").forEach((b) => b.addEventListener("click", () => {
@@ -1567,6 +2106,7 @@ function renderEditor() {
       if (lab.nodes.length > 2) {
         lab.nodes.splice(+g.dataset.i, 1);
         syncYieldFromWater();
+        lab.yieldDerived = true;
         renderEditor(); renderNodeVols(); renderLabReadout(); updateRotaryDisplay();
       }
     });
@@ -1576,15 +2116,7 @@ function renderEditor() {
 function waterTotal() { return lab.nodes.reduce((a, n) => a + n.vol, 0); }
 
 function syncYieldFromWater() {
-  if (!lab.isColdBrew && lab.nodes.length) lab.yield = waterTotal() - lab.grams * 2;
-}
-
-function normalizeLabWater() {
-  const last = lab.nodes[lab.nodes.length - 1];
-  const expected = lab.yield + lab.grams * 2;
-  const drift = waterTotal() - expected;
-  last.vol = Math.max(5, last.vol - drift);
-  syncYieldFromWater();
+  if (!lab.filterKind && lab.nodes.length) lab.yield = waterTotal() - lab.grams * 2;
 }
 
 function adjustLastStageForYield(value) {
@@ -1598,33 +2130,28 @@ function adjustLastStageForYield(value) {
   }
   last.vol = next;
   syncYieldFromWater();
+  lab.yieldDerived = false;
 }
 
 function renderLabReadout() {
   const source = DRINKS.find((d) => d.key === lab.source) || DRINKS[0];
   const bean = beanOf(source.bean);
   const confirmed = source.key.startsWith("custom");
-  const actual = lab.isColdBrew ? lab.coldVol : waterTotal();
+  const actual = waterTotal();
   const expected = lab.yield + lab.grams * 2;
   const drift = actual - expected;
   const milkLabel = `MILK 牛奶${lab.milkLocked ? " · 锁定" : ` · 密度 ${lab.milkDensity}/5`}`;
-  const items = lab.isColdBrew ? [
+  const filterParams = lab.filterKind ? recipeParamsFromLab() : null;
+  const items = filterParams ? filterSpecRows(filterParams, lab.filterKind) : [
     ["DOSE 粉量", `${lab.grams} g`],
-    ["TEMP 水温", `${lab.temp} °C`],
-    ["WATER 冷萃水量", `${lab.coldVol} ml`],
-    ["TIME 冷萃时间", `${lab.coldMinutes} h`],
-    ["GRIND 研磨度", `Level ${lab.grind}`],
-    [milkLabel, `${lab.milkVol} ml`],
-  ] : [
-    ["DOSE 粉量", `${lab.grams} g`],
-    ["TEMP 水温", `${lab.temp} °C`],
-    ["YIELD 液重", `${lab.yield} ml`],
+    ["TEMP 水温", [...new Set(lab.nodes.map(n => n.temp))].map(t => targetValue(t, " °C")).join(" / ")],
+    [lab.yieldDerived ? "YIELD 推导液重" : "YIELD 液重", `${lab.yield} ml`],
     ["WATER 总进水量", `${actual} ml`],
     ["GRIND 研磨度", `Level ${lab.grind}`],
     [milkLabel, `${lab.milkVol} ml`],
   ];
-  const detail = lab.isColdBrew
-    ? "冷萃不使用浓缩压力曲线。"
+  const detail = filterParams
+    ? filterBrewError(filterParams)
     : `粉水比 1 : ${(actual / lab.grams).toFixed(1)} · 理论匹配 ${expected} ml${Math.abs(drift) <= 4 ? " ✓" : `（差 ${drift > 0 ? "+" : ""}${drift}）`} · 段数 ${lab.nodes.length} / 6`;
   $("#lab-readout").innerHTML = `
     <article class="brew-confirm" aria-label="参数冲泡确认卡">
@@ -1635,13 +2162,14 @@ function renderLabReadout() {
       <div class="brew-confirm-grid">
         <div class="brew-confirm-sub">未选豆</div>
         ${items.map(([label, value]) => `
-        <div class="brew-confirm-item"><small>${label}</small><b>${value}</b></div>`).join("")}
+        <div class="brew-confirm-item"><small>${label}</small><b>${escapeHTML(value)}</b></div>`).join("")}
       </div>
-      <div class="brew-confirm-detail">${detail}</div>
+      ${lab.fromPlan || lab.fromPreset ? `<div class="brew-confirm-detail">${lab.fromPlan ? "编辑起点 · 本杯方案与本地参数" : "编辑起点 · 本地展示预设"}</div>` : ""}
+      ${detail ? `<div class="brew-confirm-detail">${detail}</div>` : ""}
       ${lab.hasWater ? `<div class="brew-confirm-water">HOT WATER 热水 ${lab.waterVol} ml @ ${lab.waterTemp} °C</div>` : ""}
       <footer class="brew-confirm-foot">
-        <span>${lab.isColdBrew ? "COLD BREW" : "首段 ≥ 4 bar 预浸 · 静置 ≥ 5 s"}</span>
-        <span>${lab.isColdBrew ? "NO PRESSURE CURVE" : "WATER = YIELD + 2 × DOSE"}</span>
+        <span>${lab.filterKind ? (lab.filterKind === "drip" ? "DRIP COFFEE" : "COLD BREW") : "首段 ≥ 4 bar 预浸 · 静置 ≥ 5 s"}</span>
+        <span>${lab.filterKind ? "" : "WATER = YIELD + 2 × DOSE"}</span>
       </footer>
     </article>`;
   if (bean) I18N.text($(".brew-confirm-sub"), "{bean}", { bean: beanNameForLanguage(bean) });
@@ -1653,10 +2181,11 @@ $("#btn-add-node").addEventListener("click", () => {
   const last = lab.nodes[lab.nodes.length - 1];
   lab.nodes.push({ p: normalizePressure(last.p - 1, lab.nodes.length), vol: 15, rest: 0, temp: lab.temp });
   syncYieldFromWater();
+  lab.yieldDerived = true;
   renderEditor(); renderNodeVols(); renderLabReadout(); updateRotaryDisplay();
 });
 $("#btn-reset-curve").addEventListener("click", () => {
-  loadIntoLab(DRINKS.find((d) => d.key === "espresso"));
+  loadIntoLab(DRINKS.find((d) => d.key === "espresso"), false);
   renderLab();
 });
 let saveCardType = "espresso";
@@ -1664,17 +2193,27 @@ let saveReturnFocus = null;
 
 function recipeParamsFromLab() {
   syncYieldFromWater();
-  const params = lab.isColdBrew ? {
-    grams: lab.grams, grind: lab.grind, temp: lab.temp,
-    coldBrew: { vol: lab.coldVol, minutes: lab.coldMinutes },
-    yield: lab.coldVol, time: lab.coldMinutes * 60,
-  } : {
+  if (lab.filterKind) {
+    return {
+      grams: lab.grams, grind: lab.grind,
+      ...(lab.filterKind === "drip" ? { temp: lab.temp } : {}),
+      [lab.filterKind]: {
+        vol: lab.filterVol,
+        ...(lab.preEnabled ? { preInfusion: { vol: lab.preVol, rest: lab.preRest } } : {}),
+      },
+    };
+  }
+  const params = {
     grams: lab.grams, grind: lab.grind, temp: lab.temp,
     stages: lab.nodes.map((x, i) => ({ p: normalizePressure(x.p, i), vol: x.vol, rest: x.rest || undefined, temp: x.temp ?? lab.temp })),
     yield: lab.yield, time: 25 + lab.nodes.length * 4,
     ...(lab.hasWater ? { water: { vol: lab.waterVol, temp: lab.waterTemp } } : {}),
   };
-  if (!lab.milkLocked && lab.milkVol > 0) params.milk = { vol: lab.milkVol, density: lab.milkDensity };
+  if (!lab.milkLocked && lab.milkVol > 0) {
+    params.milk = { vol: lab.milkVol, density: lab.milkDensity,
+      ...(lab.milkTemp === undefined ? {} : { temp: lab.milkTemp }) };
+    if (lab.milkOrder) params.milkOrder = lab.milkOrder;
+  }
   return params;
 }
 
@@ -1692,7 +2231,7 @@ function renderSaveTypeList() {
 function openSaveDrinkDialog() {
   saveReturnFocus = document.activeElement;
   const source = DRINKS.find((d) => d.key === lab.source);
-  saveCardType = source && !source.key.startsWith("custom") ? source.key : "espresso";
+  saveCardType = source?.cardType || source?.key || "espresso";
   $("#save-drink-name").value = "";
   $("#save-drink-error").hidden = true;
   renderSaveTypeList();
@@ -1710,12 +2249,12 @@ function closeSaveDrinkDialog(restore = true) {
 }
 
 function materializeDrink(key, saved) {
-  const card = DRINKS.find((drink) => drink.key === saved.cardType) || DRINKS[0];
+  const card = drinkTemplateOf(saved.cardType) || DRINKS[0];
   return {
     key, name: saved.name, cn: "自定义",
     cover: card.cover, accent: card.accent, blockImg: card.blockImg, layer: card.layer,
     cardType: card.key, bean: beanOf(saved.bean) ? saved.bean : card.bean,
-    appearance: saved.appearance, params: saved.params,
+    appearance: saved.appearance, params: filterParamsForDisplay(saved.params),
   };
 }
 
@@ -1749,6 +2288,13 @@ async function createCustomDrink() {
 
 async function saveDrink() {
   const source = DRINKS.find((d) => d.key === lab.source);
+  if (lab.filterKind) {
+    const error = filterBrewError(recipeParamsFromLab());
+    if (error) return showToast(error);
+  }
+  if (!lab.filterKind && (!Number.isFinite(lab.yield) || lab.yield <= 0)) {
+    return showToast("阶段进水、粉量和液重需要核对，请在调节页确认参数并保存。");
+  }
   if (!source || !source.key.startsWith("custom")) {
     openSaveDrinkDialog();
     return;
@@ -1790,14 +2336,18 @@ $("#save-drink-overlay").addEventListener("keydown", (event) => {
 });
 
 function renderLab() {
-  if (!lab.nodes.length && !lab.isColdBrew) loadIntoLab(currentDrink);
-  const cold = lab.isColdBrew;
-  $("#cold-brew-panel").hidden = !cold;
-  $("#editor-svg").toggleAttribute("hidden", cold);
-  $("#editor-toolbar").hidden = cold;
-  $("#node-vols").hidden = cold;
+  if (!lab.nodes.length && !lab.filterKind) loadIntoLab(currentDrink);
+  const noCurve = !!lab.filterKind;
+  $("#cold-brew-panel").hidden = !noCurve;
+  if (noCurve) I18N.text($("#filter-mode"), lab.filterKind === "drip" ? "滴滤模式" : "冷萃模式");
+  $("#lab-editor-title").textContent = noCurve ? "冲泡方法 +" : "压力曲线编辑器 +";
+  $("#lab-hint").hidden = noCurve;
+  $(".foam-module").hidden = noCurve;
+  $("#editor-svg").toggleAttribute("hidden", noCurve);
+  $("#editor-toolbar").hidden = noCurve;
+  $("#node-vols").hidden = noCurve;
   renderSliders();
-  if (!cold) {
+  if (!noCurve) {
     renderEditor();
     renderNodeVols();
   }
@@ -1826,21 +2376,28 @@ $$(".action-visual").forEach((button) => {
 
 /* ============ 初始化 ============ */
 async function initializeLab() {
-  try { await PersonalLibrary.open(); }
-  catch { showToast("个人库暂时无法读取，请检查本地服务后刷新。"); }
+  try {
+    await PersonalLibrary.open();
+    beanDebug("libraryReady");
+  } catch { showToast("个人库暂时无法读取，请检查本地服务后刷新。"); }
   for (const [id, details] of Object.entries(PersonalLibrary.all("beans"))) {
     if (id.startsWith("bean-") && typeof details.name === "string" && Array.isArray(details.flavors)) {
       BEANS.push(personalBean(id, details));
     }
   }
+  const linkedDrinks = [...DRINK_TEMPLATES];
   for (const [key, saved] of Object.entries(PersonalLibrary.all("drinks"))) {
-    if (key.startsWith("custom-") && typeof saved.name === "string" && (saved.params?.stages?.length || saved.params?.coldBrew)) {
-      DRINKS.push(materializeDrink(key, saved));
+    if (key.startsWith("custom-") && typeof saved.name === "string" && (saved.params?.stages?.length || filterBrewKind(saved.params))) {
+      const drink = materializeDrink(key, saved);
+      DRINKS.push(drink);
+      linkedDrinks.push(drink);
     }
   }
   applySavedBeanSelections();
   const qp = new URLSearchParams(location.search);
-  if (qp.get("i") !== null && DRINKS[+qp.get("i")]) currentIndex = +qp.get("i");
+  const linkedDrink = linkedDrinks[Number(qp.get("i") ?? 0)];
+  const linkedIndex = DRINKS.indexOf(linkedDrink);
+  if (linkedIndex >= 0) currentIndex = linkedIndex;
   currentDrink = DRINKS[currentIndex];
   $("#cover-img").src = currentDrink.cover;
   renderThumbs();
@@ -1849,13 +2406,15 @@ async function initializeLab() {
   loadIntoLab(currentDrink);
   applyTilt();
   applyFrontLayers();
-  const view = qp.get("view") || $(".nav-btn.active").dataset.view;
+  const view = linkedDrink && linkedIndex < 0 ? "drinks" : qp.get("view") || $(".nav-btn.active").dataset.view;
   $$(".nav-btn").find((button) => button.dataset.view === view)?.click();
+  const restored = await restoreRealBrew();
   warmDrinksConnection = initMachinePanel();
   document.addEventListener("visibilitychange", warmDrinksConnection);
   $("#lab-main").inert = false;
+  if (restored || linkedIndex < 0) return;
   if (qp.get("open") === "1") setTimeout(openSpread, 400);
-  if (qp.get("done") === "1") setTimeout(() => showDone(currentDrink, currentDrink.params.time, { record: false }), 400);
+  if (qp.get("done") === "1") setTimeout(() => showDone(currentDrink, currentDrink.params.time), 400);
 }
 
 void initializeLab();

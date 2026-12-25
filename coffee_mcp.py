@@ -1,8 +1,13 @@
 """Shared CoffeeBuddy tool contract and the existing Codex CLI transport."""
 import json
+import math
 import shutil
 import subprocess
 import threading
+
+
+PREPARE_ERRORS = {"capability_unsupported", "invalid_params", "device_not_ready",
+                  "proposal_expired", "connection"}
 
 
 class CoffeeError(Exception):
@@ -37,12 +42,25 @@ class ToolClient:
                 if isinstance(reply, dict) and "ok" in reply:
                     break
         if not isinstance(reply, dict):
-            raise CoffeeError()
+            raise CoffeeError("prepare_failed" if name == "prepare_brew" else "connection")
         if reply.get("ok") is True and isinstance(reply.get("data"), dict):
             return reply["data"]
         error = reply.get("error") if isinstance(reply.get("error"), dict) else reply
         details = error.get("details") or {}
         retry = details.get("retry_after_sec") if isinstance(details, dict) else None
+        if name == "prepare_brew":
+            code = error.get("code")
+            if isinstance(code, str) and code in PREPARE_ERRORS:
+                raise CoffeeError(code)
+            try:
+                seconds = float(retry) if type(retry) in (int, float, str) else 0
+            except (ValueError, OverflowError):
+                seconds = 0
+            if not math.isfinite(seconds) or seconds <= 0:
+                seconds = 0
+            if seconds or code == "rate_limited":
+                raise CoffeeError("rate_limited", max(1, seconds or 10))
+            raise CoffeeError("prepare_failed")
         if retry or error.get("code") == "rate_limited":
             raise CoffeeError("rate_limited", max(1, float(retry or 10)))
         raise CoffeeError("rejected" if error.get("code") in {

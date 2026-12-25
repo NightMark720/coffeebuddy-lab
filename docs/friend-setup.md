@@ -4,7 +4,7 @@
 
 ## 启动本机面板
 
-内测 ZIP 直接按 [README](../README.md) 解压启动，建议 Python 3.11 或更新版本。下方 Git 命令只适用于希望跟随 main 分支的开发者。
+正式版 ZIP 直接按 [README](../README.md) 解压启动，建议 Python 3.11 或更新版本。下方 Git 命令只适用于希望跟随 main 分支的开发者。
 
 ```bash
 git clone https://github.com/NightMark720/coffeebuddy-lab.git
@@ -22,7 +22,7 @@ python3 server.py
 
 ### 1. 选择连接方式
 
-v0.3.0-beta.1 提供两条路径。首次运行没有 Codex 时默认使用直接连接。检测到 Codex CLI 时默认保留原通道。手动切换后本机会记住选择，切换不会复制授权或撤销另一个通道的登录。
+v0.4.0 提供两条路径。首次运行没有 Codex 时默认使用直接连接。检测到 Codex CLI 时默认保留原通道。手动切换后本机会记住选择，切换不会复制授权或撤销另一个通道的登录。
 
 **直接连接（OAuth）**
 
@@ -78,14 +78,20 @@ codex mcp add coffeebuddy --url https://cmap.citaly.com/mcp
 
 ## 升级与备份
 
-**ZIP 内测用户**　先确认旧版没有待处理或结果未明的任务，停止旧服务，在程序目录外备份 `library.sqlite3`。将新包解压到另一个目录，保留旧文件夹，使用相同系统用户和原端口启动。不要覆盖解压或同时运行两版。个人库默认沿用，若要单独测试，可在启动前设置 `COFFEEBUDDY_LAB_DATA_DIR` 指向另一个程序目录外的空目录，并使用新的浏览器配置文件，避免旧浏览器数据导入。
+**Windows、macOS 的 ZIP 安装**
+
+1. 核对旧版没有待确认、未完成或结果未明的任务。等冲煮结束后，在旧版运行窗口按 Ctrl+C 停止 Lab。
+2. 备份个人库。Windows 可在文件资源管理器打开 `%LOCALAPPDATA%\CoffeeBuddy Lab\`，macOS 可用 Finder「前往文件夹」打开 `~/Library/Application Support/CoffeeBuddy Lab/`。如原来设置了 `COFFEEBUDDY_LAB_DATA_DIR`，从原数据目录取文件。若目录已有 `library.sqlite3`，将它复制到另一个位置。
+3. 下载 v0.4.0 安装包，完整解压到新的可写目录并保留旧目录。Windows 用「全部解压缩」后双击 `Start-Windows.cmd`。macOS 双击 ZIP 解压后运行 `Start-macOS.command`。若双击方式无法使用，请在新目录中按 [README](../README.md#先试一杯)用终端启动。
+4. 沿用原系统用户、数据目录、端口和浏览器，确认标签页显示 v0.4.0，并检查豆仓、配方和卡面。保持同一完整地址，旧浏览器数据迁移时才能找到原来源。若只想试用，启动前将 `COFFEEBUDDY_LAB_DATA_DIR` 指向新程序目录外的空目录，并用新的浏览器配置文件。
+5. 如需回到旧版，先停止新版，再从旧目录沿用原端口启动。升级前的备份只包含备份时的数据，直接恢复会丢失之后新增的记录。恢复备份前先保留当前库的副本。
 
 **Git 用户**
 
 1. 在项目目录执行 `git status --short --branch` 和 `git remote get-url origin`。确认是本仓库的 `main` 且无本地改动。有改动先保留现场，避免覆盖。
 2. 等所有任务结束。若结果未明，先核实原任务。停止 Lab，将[个人库目录](../README.md#本机个人库)中的 `library.sqlite3` 备份到仓库外。
-3. 在原目录执行 `git pull --ff-only origin main`。分支分叉时停止更新，保留本地提交。ZIP 用户可解压到新目录，保留旧目录中的本机运行记录。
-4. 执行 `python3 -m unittest discover -s tests -v`。成功后使用原系统用户、环境变量和端口启动，刷新页面核对卡面、配方和豆仓。首次从旧版迁移时请使用原浏览器和完整地址。
+3. 在原目录执行 `git pull --ff-only origin main`。分支分叉时停止更新，保留本地提交。
+4. 执行 `python3 -B -m unittest discover -s tests -v`。成功后使用原系统用户、环境变量和端口启动，刷新页面核对卡面、配方和豆仓。首次从旧版迁移时请使用原浏览器和完整地址。
 
 个人库按电脑登录用户存放。更换 CoffeeBuddy 授权账号不会自动切换配方库。如需分开保存，可将 `COFFEEBUDDY_LAB_DATA_DIR` 指向不同的仓库外目录。不要把数据库、`brew-requests/`、`bridge/` 运行文件或 OAuth 凭据放进 Git。
 

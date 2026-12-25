@@ -40,11 +40,12 @@ const PersonalLibrary = (() => {
       const recovered = new Set();
       for (const item of [...history].sort((a, b) => (b?.at || 0) - (a?.at || 0))) {
         if (!item || !isKey(item.drink) || !Number.isSafeInteger(item.at) || item.at < 0 || typeof item.name !== "string") continue;
-        entries.push(entry("history", historyKey(item.at, item.drink), item));
+        const { confirmedRecipe: _, ...legacy } = item;
+        entries.push(entry("history", historyKey(item.at, item.drink), legacy));
         const recipe = item.recipe;
         if (!item.drink.startsWith("custom-") || recovered.has(item.drink) ||
-            !(Array.isArray(recipe?.stages) && recipe.stages.length || recipe?.coldBrew)) continue;
-        const cardType = recipe.coldBrew ? "coldbrew" : recipe.milk ? "latte" : recipe.water ? "americano" : "espresso";
+            !(Array.isArray(recipe?.stages) && recipe.stages.length || filterBrewKind(recipe))) continue;
+        const cardType = recipe.coldBrew ? "coldbrew" : recipe.drip ? "drip" : recipe.milk ? "latte" : recipe.water ? "americano" : "espresso";
         entries.push(entry("drinks", item.drink, { name: item.name, cardType, bean: item.bean, params: recipe }));
         recovered.add(item.drink);
       }
@@ -90,11 +91,6 @@ const PersonalLibrary = (() => {
     open,
     all: (collection) => data[collection] || {},
     save: (collection, key, value) => submit({ save: entry(collection, key, value) }),
-    recordBrew(item, bean) {
-      return submit({
-        brew: entry("history", historyKey(item.at, crypto.randomUUID()), item),
-        beanCount: entry("beanCounts", bean.id, 0),
-      });
-    },
+    refresh: () => submit(),
   };
 })();

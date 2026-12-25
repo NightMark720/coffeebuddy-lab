@@ -113,7 +113,7 @@
     const shift = ((drink.layer.labelBottom ?? 9.5) - 9.5) * 10.24;
     $("#book-caption").setAttribute("transform", `translate(0 ${-shift})`);
     const family = cardFamily(drink);
-    $("#book-series").textContent = DRINKS.find((item) => item.key === family).name.toUpperCase();
+    $("#book-series").textContent = drinkTemplateOf(family).name.toUpperCase();
     I18N.text($("#book-decoration-name"), family === "espresso" ? "咖啡豆" : "装饰");
   }
 
@@ -136,7 +136,7 @@
     const width = name.getComputedTextLength();
     if (width > 610) name.setAttribute("font-size", Math.floor(62 * 550 / width));
     const p = drink.params;
-    $("#custom-preview-spec").textContent = `${p.yield + (p.water?.vol || 0)}ml`;
+    renderCardVolume($("#custom-preview-spec"), p);
   }
 
   function fillRow(kind, row, items = assets[kind]) {

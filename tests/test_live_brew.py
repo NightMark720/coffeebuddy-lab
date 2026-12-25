@@ -1,15 +1,19 @@
 """Local-only flow tests. No MCP process or machine is used."""
 import json
+import sqlite3
 import time
 import threading
 import unittest
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from http.client import HTTPConnection
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import brew_job
+import library
 import live_brew
 import server
 from coffee_mcp import CoffeeError
@@ -437,6 +441,215 @@ class ConfirmTests(unittest.TestCase):
         body = self.prepare()
         self.flow.preview["until"] = time.time() - 1
         self.assertEqual(self.post("confirm", body)["error"], "expired")
+        self.assertFalse(self.fake.starts)
+
+    def test_preview_honors_earlier_upstream_expiry_and_start_rechecks_monotonic_clock(self):
+        wall = 1_800_000_000.0007
+        clock = SimpleNamespace(time=lambda: wall, monotonic=lambda: seconds[0])
+        seconds = [100.]
+        call = self.fake.call
+        report = live_brew._report
+
+        def proposal(tool, **args):
+            response = call(tool, **args)
+            if tool == "prepare_brew":
+                response["expires_at"] = wall + 20
+            return response
+
+        def advance_after_starting(jid, state, receipt, **kwargs):
+            report(jid, state, receipt, **kwargs)
+            if state == "starting":
+                seconds[0] += 18
+
+        with patch.object(live_brew, "time", clock), patch.object(self.fake, "call", proposal), \
+                patch.object(live_brew, "_report", advance_after_starting):
+            preview = self.post("prepare", {"deviceId": "test", "recipeKey": "espresso"})
+            self.assertEqual(preview["expiresAt"], wall + 18)
+            self.assertEqual(self.flow.preview["deadline"], 118)
+            jid = str(uuid.uuid4())
+            body = {"token": preview["token"], "start": True, "cupPlaced": True, "id": jid}
+            self.assertTrue(self.post("confirm", body)["ok"])
+            self.finish()
+        self.assertEqual(server.read_status()[jid]["state"], "error")
+        self.assertFalse(self.fake.starts)
+
+    def test_confirmation_expires_even_if_wall_clock_moved_back(self):
+        body = self.prepare()
+        deadline = self.flow.preview["deadline"]
+        clock = SimpleNamespace(time=lambda: 100., monotonic=lambda: deadline)
+        with patch.object(live_brew, "time", clock):
+            self.assertEqual(self.post("confirm", body)["error"], "expired")
+        self.assertFalse(self.fake.starts)
+
+    def get(self, path, headers=None):
+        with closing(HTTPConnection(*self.http.server_address, timeout=4)) as conn:
+            conn.request("GET", path, headers=headers or {})
+            response = conn.getresponse()
+            return response.status, json.loads(response.read())
+
+    def prepare_cup(self):
+        cup = {"drink": "espresso", "name": "Espresso", "cn": "浓缩", "cardType": "espresso",
+               "bean": "bean-original", "beanName": "Original", "beanPersonal": True,
+               "recipe": {"grams": 12, "stages": [{"p": 4}]}}
+        preview = self.post("prepare", {"deviceId": "test", "recipeKey": "espresso",
+                                        "drinkKey": "espresso", "cup": cup})
+        self.assertTrue(preview["ok"])
+        self.assertEqual(preview["cupVersion"], 2)
+        self.assertEqual(preview["confirmedRecipe"], {"source": "menu", "params": {}})
+        self.assertIsNone(self.get("/api/brew/current")[1]["cup"])
+        confirm = {"token": preview["token"], "start": True, "cupPlaced": True, "id": str(uuid.uuid4())}
+        return cup, confirm
+
+    def test_background_completion_archives_original_cup_and_read_only_restores(self):
+        cup, confirm = self.prepare_cup()
+        original = dict(json.loads(json.dumps(cup)), confirmedRecipe={"source": "menu", "params": {}})
+        cup["bean"], cup["recipe"]["grams"] = "bean-new", 18
+        entries = [{"collection": "beanCounts", "key": key, "value": count}
+                   for key, count in [("bean-original", 2), ("bean-new", 7)]]
+        legacy = {"drink": "espresso", "at": 123}
+        entries.append({"collection": "history", "key": "0000000000000123-espresso", "value": legacy})
+        library.access_library({"import": entries})
+        entered, release = threading.Event(), threading.Event()
+        call = self.fake.call
+
+        def waiting(tool, **args):
+            if tool == "get_command_result":
+                entered.set()
+                release.wait(3)
+            return call(tool, **args)
+
+        with patch.object(self.fake, "call", waiting), patch("live_brew.time.sleep"):
+            try:
+                self.assertTrue(self.post("confirm", confirm)["ok"])
+                self.assertTrue(entered.wait(2))
+                self.assertEqual(self.get("/api/brew/current", {"Origin": "http://other.invalid"})[0], 403)
+                recovered = self.get("/api/brew/current")[1]
+                self.assertEqual((recovered["id"], recovered["cup"]), (confirm["id"], original))
+                self.assertEqual(set(recovered), {"ok", "id", "state", "confirmed", "cup"})
+                self.assertNotIn("bean-original", json.dumps(server.read_queue()))
+            finally:
+                release.set()
+            self.finish()
+        data = library.access_library()
+        self.assertEqual(data["beanCounts"], {"bean-original": 3, "bean-new": 7})
+        self.assertIn(legacy, data["history"].values())
+        item = next(record for key, record in data["history"].items() if key.endswith(confirm["id"]))
+        self.assertEqual({key: item[key] for key in original}, original)
+        self.assertEqual(item["localElapsed"]["basis"], "confirmation")
+        self.assertFalse(library.cup_file(confirm["id"]).exists())
+        with ThreadPoolExecutor(4) as pool:
+            for result in pool.map(lambda _: self.get("/api/brew/current")[1], range(8)):
+                self.assertEqual((result["id"], result["state"], result["cup"]), (confirm["id"], "done", original))
+        self.assertEqual(library.access_library(), data)
+        self.assertEqual(len(self.fake.starts), 1)
+
+    def test_plan_is_bound_to_the_confirmed_cup_and_cannot_be_supplied_by_a_client(self):
+        cup, original_confirm = self.prepare_cup()
+        self.assertTrue(self.post("cancel", original_confirm)["ok"])
+        self.fake.closed = False
+        simulated = {"source": "menu", "params": {"grams": 14, "grind": 3}}
+        spoofed = {"source": "menu", "params": {"grams": 5}}
+        request = {"deviceId": "test", "recipeKey": "espresso", "drinkKey": "espresso", "cup": cup}
+        call = self.fake.call
+
+        def plan(tool, **args):
+            reply = call(tool, **args)
+            if tool == "prepare_brew":
+                self.assertEqual(set(args), {"device_id", "idempotency_key", "recipe_key"})
+                reply["execution_steps"] = [{"action": "grind_beans", "params": {"grams": 14, "grind_level": 3}}]
+            return reply
+
+        with patch.object(self.fake, "call", side_effect=plan) as calls, patch("live_brew.time.sleep"):
+            invalid = dict(request, cup=dict(cup, confirmedRecipe=spoofed))
+            self.assertFalse(self.post("prepare", invalid)["ok"])
+            calls.assert_not_called()
+            prepared = self.post("prepare", request)
+            self.assertEqual(prepared["confirmedRecipe"], simulated)
+            self.assertIsNone(self.get("/api/brew/current")[1]["cup"])
+            self.assertEqual(library.access_library()["history"], {})
+            confirm = dict(original_confirm, token=prepared["token"], confirmedRecipe=spoofed)
+            self.assertTrue(self.post("confirm", confirm)["ok"])
+            self.assertTrue(self.post("confirm", confirm)["ok"])
+            self.finish()
+        self.assertEqual(len(self.fake.starts), 1)
+        recovered = self.get("/api/brew/current")[1]["cup"]
+        self.assertEqual(recovered, dict(cup, confirmedRecipe=simulated))
+        saved = library.find_brew(confirm["id"])
+        self.assertEqual(saved["confirmedRecipe"], simulated)
+        self.assertEqual(saved["recipe"], cup["recipe"])
+        self.assertNotIn("execution_steps", json.dumps(saved))
+        entry = {"collection": "history", "key": "fixture", "value": dict(cup, confirmedRecipe=spoofed)}
+        for write in ({"save": entry}, {"import": [entry]}):
+            with self.assertRaises(ValueError):
+                library.access_library(write)
+        self.assertEqual(library.find_brew(confirm["id"]), saved)
+
+    def test_library_failure_does_not_change_receipt_and_concurrent_retry_records_once(self):
+        cup, confirm = self.prepare_cup()
+        with patch("live_brew.time.sleep"), patch.object(library, "record_brew", side_effect=sqlite3.OperationalError):
+            self.assertTrue(self.post("confirm", confirm)["ok"])
+            self.finish()
+            self.assertEqual(server.read_status()[confirm["id"]]["state"], "done")
+            self.assertEqual(self.get("/api/library")[1]["data"]["history"], {})
+            self.assertTrue(library.cup_file(confirm["id"]).exists())
+        with ThreadPoolExecutor(4) as pool:
+            for result in pool.map(lambda _: self.get("/api/library")[1]["data"], range(8)):
+                self.assertEqual(result["beanCounts"], {cup["bean"]: 1})
+                self.assertEqual(len(result["history"]), 1)
+        self.assertFalse(library.cup_file(confirm["id"]).exists())
+        self.assertEqual(len(self.fake.starts), 1)
+
+    def test_single_completed_receipt_and_uncertainty_leave_history_empty(self):
+        _, confirm = self.prepare_cup()
+        call = self.fake.call
+        replies = iter([{"status": "completed"}, CoffeeError(), CoffeeError(), CoffeeError()])
+
+        def one_receipt(tool, **args):
+            if tool == "get_command_result":
+                reply = next(replies)
+                if isinstance(reply, CoffeeError):
+                    raise reply
+                return reply
+            return call(tool, **args)
+
+        with patch("live_brew.time.sleep"), patch.object(self.fake, "call", one_receipt):
+            self.assertTrue(self.post("confirm", confirm)["ok"])
+            self.finish()
+        self.assertEqual(server.read_status()[confirm["id"]]["state"], "uncertain")
+        self.assertEqual(self.get("/api/library")[1]["data"]["history"], {})
+        self.assertTrue(library.cup_file(confirm["id"]).exists())
+        self.assertEqual(len(self.fake.starts), 1)
+
+    def test_abort_with_one_completed_receipt_drops_staged_cup(self):
+        _, confirm = self.prepare_cup()
+        call = self.fake.call
+
+        def aborted(tool, **args):
+            if tool == "get_command_result":
+                return {"status": "completed", "device_ack_status": "aborted"}
+            return call(tool, **args)
+
+        with patch("live_brew.time.sleep"), patch.object(self.fake, "call", aborted):
+            self.assertTrue(self.post("confirm", confirm)["ok"])
+            self.finish()
+        self.assertEqual(server.read_status()[confirm["id"]]["state"], "aborted")
+        self.assertEqual(self.get("/api/library")[1]["data"]["history"], {})
+        self.assertFalse(library.cup_file(confirm["id"]).exists())
+
+    def test_old_browser_preview_is_rejected_before_calling_machine(self):
+        body = {"deviceId": "test", "recipeKey": "espresso", "drinkKey": "espresso",
+                "name": "Espresso", "cn": "浓缩"}
+        with patch.object(self.fake, "call") as call:
+            self.assertEqual(self.post("prepare", body), {"ok": False, "error": "panel_outdated"})
+            call.assert_not_called()
+
+    def test_queue_write_failure_discards_only_the_uncommitted_cup(self):
+        _, confirm = self.prepare_cup()
+        with patch.object(server, "write_queue", side_effect=OSError):
+            self.assertFalse(self.post("confirm", confirm)["ok"])
+        self.assertFalse(library.cup_file(confirm["id"]).exists())
+        self.assertIsNone(self.get("/api/brew/current")[1]["cup"])
+        self.assertTrue(self.fake.closed)
         self.assertFalse(self.fake.starts)
 
     def test_not_ready_after_preview(self):

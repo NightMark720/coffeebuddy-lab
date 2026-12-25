@@ -3,6 +3,8 @@
 静态服务 + 冲煮队列：
   POST /api/brew/prepare、/confirm、/cancel  面板方案与单次确认
   POST /api/brew        兼容旧版手动队列
+  GET  /api/live/screens  本机三屏连接状态
+  GET  /api/live/status  本机只读展示快照
   GET  /api/status?id=  页面轮询任务状态
   GET  /api/queue       定时任务读取队列
 队列与状态以文件形式落在 bridge/ 下，供 brew_job.py 认领和回写。
@@ -12,7 +14,7 @@ from contextlib import closing, contextmanager
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from urllib.parse import urlsplit, parse_qs
 
-from library import access_library
+from library import CUP_FIELDS, access_library, cup_directory, find_brew, read_cup, settle_cup
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 BRIDGE = os.path.join(ROOT, "bridge")
@@ -75,6 +77,22 @@ def write_status(st):
     os.replace(tmp, STATUS)
 
 
+def retry_brew_records():
+    """Retry only pending records with a terminal receipt in this bridge."""
+    pending = list(cup_directory().glob("*.json"))
+    if not pending:
+        return
+    statuses = read_status()
+    cups = {job["id"] for job in read_queue() if job.get("source") == "lab-confirm" and job.get("cup")}
+    for path in pending:
+        status = statuses.get(path.stem, {})
+        if path.stem in cups and status.get("state") in {"done", "error", "aborted"}:
+            try:
+                settle_cup(path.stem, status)
+            except (OSError, sqlite3.Error, ValueError):
+                pass  # Leave the staged cup available for the next library access.
+
+
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *a, **kw):
         super().__init__(*a, directory=ROOT, **kw)
@@ -108,7 +126,10 @@ class Handler(SimpleHTTPRequestHandler):
                 payload = json.loads(self.rfile.read(length))
                 if not isinstance(payload, dict):
                     raise ValueError("Invalid library payload")
-            return self._json(200, {"ok": True, "data": access_library(payload)})
+            if payload is not None:
+                access_library(payload)
+            retry_brew_records()
+            return self._json(200, {"ok": True, "data": access_library()})
         except ValueError:
             return self._json(400, {"ok": False, "error": "Invalid library request or configuration"})
         except (OSError, sqlite3.Error):
@@ -122,6 +143,31 @@ class Handler(SimpleHTTPRequestHandler):
 
     def _redirect_uri(self):
         return "http://" + self.headers["Host"] + "/oauth/callback"
+
+    def _current_cup(self):
+        if (not self._loopback() or len(self.headers.get_all("Host", [])) != 1
+                or self.headers.get_all("Origin", []) not in ([], ["http://" + self.headers["Host"]])
+                or self.headers.get_all("Sec-Fetch-Site", []) not in ([], ["none"], ["same-origin"])):
+            return self._json(403, {"ok": False, "error": "local_only"})
+        try:
+            job = next((job for job in reversed(read_queue()) if job.get("source") == "lab-confirm"), None)
+            if job and job.get("cup"):
+                jid = job["id"]
+                status = read_status().get(jid, {})
+                state = status.get("state")
+                if state and state not in {"error", "aborted"}:
+                    cup = read_cup(jid)
+                    if cup is None and state == "done":
+                        cup = find_brew(jid)
+                    if cup is not None:
+                        return self._json(200, {"ok": True, "id": jid, "state": state,
+                                                "confirmed": status["timeline"]["confirmed"],
+                                                "cup": {key: cup[key] for key in CUP_FIELDS}
+                                                | ({"confirmedRecipe": cup["confirmedRecipe"]}
+                                                   if "confirmedRecipe" in cup else {})})
+        except (OSError, sqlite3.Error, ValueError, KeyError, TypeError):
+            return self._json(503, {"ok": False, "error": "storage"})
+        return self._json(200, {"ok": True, "cup": None})
 
     def _callback(self):
         from coffee_mcp import CoffeeError
@@ -236,6 +282,21 @@ class Handler(SimpleHTTPRequestHandler):
         self._json(404, {"ok": False, "error": "not found"})
 
     def do_GET(self):
+        path = urlsplit(self.path).path
+        if self.path == "/api/brew/current":
+            return self._current_cup()
+        if path in ("/api/live/status", "/api/live/screens"):
+            if (not self._loopback() or len(self.headers.get_all("Host", [])) != 1
+                    or self.headers.get_all("Origin", []) not in ([], ["http://" + self.headers["Host"]])
+                    or self.headers.get_all("Sec-Fetch-Site", []) not in ([], ["none"], ["same-origin"])):
+                return self._json(403, {"error": "local_only"})
+            if self.path != path:
+                return self._json(400, {"error": "unexpected_parameters"})
+            if path == "/api/live/screens":
+                from live_screens import screen_status
+                return self._json(200, screen_status())
+            from live_status import mirror
+            return self._json(200, mirror.snapshot())
         if urlsplit(self.path).path == "/oauth/callback":
             return self._callback()
         if self.path == "/api/library":
@@ -246,8 +307,18 @@ class Handler(SimpleHTTPRequestHandler):
             from urllib.parse import urlparse, parse_qs
             q = parse_qs(urlparse(self.path).query)
             jid = (q.get("id") or [""])[0]
-            st = read_status()
-            return self._json(200, {"ok": True, "status": st.get(jid, {"state": "unknown"})})
+            status = read_status().get(jid, {"state": "unknown"})
+            if status.get("state") not in (None, "unknown"):
+                from live_brew import temperature_diagnostics_for
+                diagnostics = temperature_diagnostics_for(jid)
+                if diagnostics is not None:
+                    status["temperatureDiagnostics"] = diagnostics
+            if status.get("state") in {"submitted", "preheating", "brewing"}:
+                from live_brew import temperature_for
+                sample = temperature_for(jid)
+                if sample is not None:
+                    status["temperatureSample"] = sample
+            return self._json(200, {"ok": True, "status": status})
         super().do_GET()
 
 

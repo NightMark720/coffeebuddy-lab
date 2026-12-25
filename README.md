@@ -1,8 +1,8 @@
-# CoffeeBuddy Lab v0.3.0-beta.1
+# CoffeeBuddy Lab v0.4.0
 
 把一杯咖啡做成一张可以收藏的冲泡卡。选豆、贴上风味、调好配方，先在浏览器里模拟一遍，再把这一杯交给 Citaly 咖啡机。
 
-[下载 v0.3.0-beta.1 内测包](https://github.com/NightMark720/coffeebuddy-lab/releases/download/v0.3.0-beta.1/CoffeeBuddy-Lab-v0.3.0-beta.1.zip) · [内测清单与反馈](TESTING.md) · [让 Agent 帮我安装](docs/install-prompt.md) · [手动安装与排错](docs/friend-setup.md) · [正式版 v0.2.0](https://github.com/NightMark720/coffeebuddy-lab/releases/tag/v0.2.0)
+[下载 v0.4.0 安装包](https://github.com/NightMark720/coffeebuddy-lab/releases/download/v0.4.0/CoffeeBuddy-Lab-v0.4.0.zip) · [验收与反馈](TESTING.md) · [让 Agent 帮我安装](docs/install-prompt.md) · [手动安装与排错](docs/friend-setup.md) · [更新记录](CHANGELOG.md)
 
 <p>
   <img src="assets/cover_espresso.jpg" width="29%" alt="Espresso 卡面">
@@ -12,7 +12,7 @@
 
 ## 先试一杯
 
-这是本机浏览器内测版。先完整解压到可写的新文件夹，建议使用 Python 3.11 或更新版本。直接使用收到的文件，无需 Git、Node.js 或 Codex CLI。体验卡面、豆仓和模拟演示无需咖啡机或授权。
+先将安装包完整解压到可写的新文件夹，建议使用 Python 3.11 或更新版本。直接使用收到的文件，无需 Git、Node.js 或 Codex CLI。体验卡面、豆仓和模拟演示无需咖啡机或授权。
 
 | 系统 | 启动方式 | 在解压目录中手动启动 |
 | --- | --- | --- |
@@ -20,12 +20,12 @@
 | macOS | 双击 `Start-macOS.command` | `python3 server.py --open` |
 | Linux | 在终端运行 | `python3 server.py --open` |
 
-保持终端开启。如果浏览器没有自动打开，请访问 <http://127.0.0.1:7100/>。确认标签页显示 **v0.3.0-beta.1**，打开饮品卡，选择「模拟演示」。确保没有未完成的任务后按 Ctrl+C 停止。已有旧版用户请先看[升级与备份](docs/friend-setup.md#升级与备份)。
+保持终端开启。如果浏览器没有自动打开，请访问 <http://127.0.0.1:7100/>。确认标签页显示 **v0.4.0**，打开饮品卡，选择「模拟演示」。确保没有未完成的任务后按 Ctrl+C 停止。已有旧版用户请先看[升级与备份](docs/friend-setup.md#升级与备份)。
 
 <details>
 <summary>开发者从 Git 获取源码</summary>
 
-以下命令获取 main 分支，内容可能与本次内测包不同。
+以下命令获取 main 分支，内容可能与本次安装包不同。
 
 ```bash
 git clone https://github.com/NightMark720/coffeebuddy-lab.git
@@ -42,15 +42,15 @@ python3 server.py
 | 饮品 | 在 7 款预设饮品间切换，点左下角包装选豆。每张卡记住自己的选择，界面可切换中文与英文。 |
 | 自定义卡面 | 在右侧贴纸册挑选杯子、装饰、色纸和风味，在左侧卡面上调整贴纸位置，保存或导出 PNG。 |
 | 豆仓 | 选一种包装，录入产地、处理法、海拔和豆种。第一种风味决定包装或标签颜色，第二种决定 COFFEE PASSPORT 底色。 |
-| 调节 | 用四环参数盘修改配方，在 BREW CHECK 核对后保存为新饮品。自定义浓缩的分段水量总和按目标液重加两倍粉量配平。 |
+| 调节 | 用参数盘修改配方，在 BREW CHECK 核对后保存为新饮品。自定义浓缩的分段水量总和按目标液重加两倍粉量配平。 |
+
+Espresso、Americano、Latte 和 Cappuccino 调用咖啡机菜单。Lungo、滴滤和冷萃使用结构化配方。滴滤和冷萃支持 100–300 ml 总进水量及可选预浸，滴滤水温可调 70–88 °C。旧版 Macchiato 的历史和已保存个人配方仍可打开。
 
 豆仓和卡面共用 68 张风味插画及同一套分类。要补充包装、产地章或处理法标签，请看[素材尺寸与命名规范](docs/bean-assets.md)。
 
 ## 连接真机
 
-**v0.3.0-beta.1**　右上角的咖啡机菜单新增「直接连接」。可用浏览器授权 CoffeeBuddy，无需安装 Codex CLI。原有 Codex 通道仍可使用，两种连接分别授权，失败时不会自动换账号。独立连接已完成 Espresso 和 Latte 真机测试，欢迎在不同系统和 Agent 下复测。
-
-先按[真机配置指南](docs/friend-setup.md#连接真机)选择通道并核对设备。任何能操作本机的 Agent 都可以协助安装。
+第一次连接可在右上角选择「直接连接」，通过浏览器授权 CoffeeBuddy。已有 Codex CLI 授权的用户可继续使用原通道，两条路径分别授权。按[真机配置指南](docs/friend-setup.md#连接真机)选择通道并核对设备。
 
 1. 进入「饮品」首页，Lab 会在后台预连接，空闲 90 秒后释放。展开饮品卡时若连接已过期，Lab 会重新连接。这两步都不会启动机器。
 2. 点击「真机冲煮」，核对设备名和方案摘要。方案最多保留 90 秒，过期后需重新获取。
@@ -59,10 +59,14 @@ python3 server.py
 
 **只有命令和设备都确认完成，Lab 才记杯。** 如果显示「结果未明」，请先核对原任务，避免重复下单。无需配置定时任务或执行钩子。
 
-### 面板响应与奶泡同步
+### 本杯方案与进度
 
-- Espresso 首次查询提前到受理后约 2 秒，等待中会按需补读设备状态。只有明确的研磨回报才显示「研磨中」。
-- Latte 分开显示蒸汽和打奶泡阶段。实际动作和提示的时间差请记在[内测反馈](TESTING.md)里。
+- 确认弹窗、冲泡完成页和新记杯的历史沿用本杯方案中可核对的目标参数。已完成的杯次可在调节页取用方案参数，缺失项以页面提示为准。
+- 奶咖按已确认方案中的制奶和萃取顺序识别机器回报，分别显示蒸汽和打奶泡。可信温度样本缺失时，温度显示为 `—`。
+
+### 可选的 Live Core
+
+同一台 Mac 上运行 Live Core 后，标题栏 USB 小屏图标可显示 Grammy、Kelvin 和 Baro 的连接状态。Live Core 通过 [Lab 本机只读状态接口](docs/live-status-api.md)获取展示快照。Lab 可单独使用。
 
 ## 本机个人库
 
@@ -84,8 +88,9 @@ python3 server.py
 
 `server.py` 提供本机页面和 API，`library.py` 管理个人库。`connection.py` 管理通道与配对，`coffee_mcp.py` 和 `direct_mcp.py` 分别接入 Codex 与直连 MCP，`live_brew.py` 处理预览、单次确认和进度同步，`brew_job.py` 管理任务状态与计时。协议及旧客户端兼容方式见[执行器说明](docs/executor-prompt.md)。
 
-在仓库根目录运行以下测试。测试使用本地临时目录和模拟设备，不会启动咖啡机。
+在仓库根目录运行 Python 测试。安装了 Node.js 的开发者也可运行前端测试。测试使用本地临时目录和模拟设备。
 
 ```bash
-python3 -m unittest discover -s tests -v
+python3 -B -m unittest discover -s tests -v
+node --test tests/*.cjs
 ```
