@@ -5,8 +5,8 @@
 ## 首次安装与打开
 
 ```text
-请在本机启动 CoffeeBuddy Lab v0.4.0。优先使用我提供的正式版安装包或解压目录。
-如果没有本地副本，从 https://github.com/NightMark720/coffeebuddy-lab/releases/tag/v0.4.0 下载 CoffeeBuddy-Lab-v0.4.0.zip 和对应的 .zip.sha256，核对 SHA-256 一致后解压。
+请在本机启动 CoffeeBuddy Lab v0.4.1。优先使用我提供的正式版安装包或解压目录。
+如果没有本地副本，从 https://github.com/NightMark720/coffeebuddy-lab/releases/tag/v0.4.1 下载 CoffeeBuddy-Lab-v0.4.1.zip 和对应的 .zip.sha256，核对 SHA-256 一致后解压。
 完整解压到新的可写目录，已有解压目录就直接使用。不要拉取 GitHub main 或覆盖旧版。
 先读 README.md，核对 package.json 版本及 Python 3。无需安装 Codex CLI 或配置 MCP。
 在含 server.py 的目录启动 python3 server.py --open，Windows 用 py -3 server.py --open，保持服务运行。
@@ -36,7 +36,7 @@
 ## 升级 ZIP 安装
 
 ```text
-帮我把 ZIP 安装的 CoffeeBuddy Lab 升级到 v0.4.0。以 docs/friend-setup.md 的「升级与备份」为准。
+帮我把 ZIP 安装的 CoffeeBuddy Lab 升级到 v0.4.1。以 docs/friend-setup.md 的「升级与备份」为准。
 先核对运行版本和任务状态。有待确认、未完成、结果未明的任务，或无法核实当前服务身份时，保留现场并告诉我。
 确认旧任务已结束后停止旧 Lab，按 Windows 或 macOS 的原数据路径备份 library.sqlite3。保留旧目录，核对新版 ZIP 的 SHA-256 后完整解压到新的可写目录。
 使用原系统用户、数据目录、浏览器和端口启动。核对首页版本和同源 /api/library 的 ok 字段。只报告检查结果，避免输出库内容。告知两个程序目录、备份位置和停止方式。

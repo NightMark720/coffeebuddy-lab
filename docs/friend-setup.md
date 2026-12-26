@@ -22,7 +22,7 @@ python3 server.py
 
 ### 1. 选择连接方式
 
-v0.4.0 提供两条路径。首次运行没有 Codex 时默认使用直接连接。检测到 Codex CLI 时默认保留原通道。手动切换后本机会记住选择，切换不会复制授权或撤销另一个通道的登录。
+v0.4.1 提供两条路径。首次运行没有 Codex 时默认使用直接连接。检测到 Codex CLI 时默认保留原通道。手动切换后本机会记住选择，切换不会复制授权或撤销另一个通道的登录。
 
 **直接连接（OAuth）**
 
@@ -82,8 +82,8 @@ codex mcp add coffeebuddy --url https://cmap.citaly.com/mcp
 
 1. 核对旧版没有待确认、未完成或结果未明的任务。等冲煮结束后，在旧版运行窗口按 Ctrl+C 停止 Lab。
 2. 备份个人库。Windows 可在文件资源管理器打开 `%LOCALAPPDATA%\CoffeeBuddy Lab\`，macOS 可用 Finder「前往文件夹」打开 `~/Library/Application Support/CoffeeBuddy Lab/`。如原来设置了 `COFFEEBUDDY_LAB_DATA_DIR`，从原数据目录取文件。若目录已有 `library.sqlite3`，将它复制到另一个位置。
-3. 下载 v0.4.0 安装包，完整解压到新的可写目录并保留旧目录。Windows 用「全部解压缩」后双击 `Start-Windows.cmd`。macOS 双击 ZIP 解压后运行 `Start-macOS.command`。若双击方式无法使用，请在新目录中按 [README](../README.md#先试一杯)用终端启动。
-4. 沿用原系统用户、数据目录、端口和浏览器，确认标签页显示 v0.4.0，并检查豆仓、配方和卡面。保持同一完整地址，旧浏览器数据迁移时才能找到原来源。若只想试用，启动前将 `COFFEEBUDDY_LAB_DATA_DIR` 指向新程序目录外的空目录，并用新的浏览器配置文件。
+3. 下载 v0.4.1 安装包，完整解压到新的可写目录并保留旧目录。Windows 用「全部解压缩」后双击 `Start-Windows.cmd`。macOS 双击 ZIP 解压后运行 `Start-macOS.command`。若双击方式无法使用，请在新目录中按 [README](../README.md#先试一杯)用终端启动。
+4. 沿用原系统用户、数据目录、端口和浏览器，确认标签页显示 v0.4.1，并检查豆仓、配方和卡面。保持同一完整地址，旧浏览器数据迁移时才能找到原来源。若只想试用，启动前将 `COFFEEBUDDY_LAB_DATA_DIR` 指向新程序目录外的空目录，并用新的浏览器配置文件。
 5. 如需回到旧版，先停止新版，再从旧目录沿用原端口启动。升级前的备份只包含备份时的数据，直接恢复会丢失之后新增的记录。恢复备份前先保留当前库的副本。
 
 **Git 用户**

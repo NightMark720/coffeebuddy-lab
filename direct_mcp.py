@@ -204,7 +204,7 @@ class DirectMCP(ToolClient):
         try:
             hello = self.rpc("initialize", {
                 "protocolVersion": PROTOCOL, "capabilities": {},
-                "clientInfo": {"name": "CoffeeBuddy Lab", "version": "0.4.0"},
+                "clientInfo": {"name": "CoffeeBuddy Lab", "version": "0.4.1"},
             })
             self.protocol = hello.get("protocolVersion")
             if self.protocol not in ("2025-03-26", PROTOCOL, "2025-11-25"):

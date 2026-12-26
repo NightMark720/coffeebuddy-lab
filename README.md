@@ -1,8 +1,8 @@
-# CoffeeBuddy Lab v0.4.0
+# CoffeeBuddy Lab v0.4.1
 
 把一杯咖啡做成一张可以收藏的冲泡卡。选豆、贴上风味、调好配方，先在浏览器里模拟一遍，再把这一杯交给 Citaly 咖啡机。
 
-[下载 v0.4.0 安装包](https://github.com/NightMark720/coffeebuddy-lab/releases/download/v0.4.0/CoffeeBuddy-Lab-v0.4.0.zip) · [验收与反馈](TESTING.md) · [让 Agent 帮我安装](docs/install-prompt.md) · [手动安装与排错](docs/friend-setup.md) · [更新记录](CHANGELOG.md)
+[下载 v0.4.1 安装包](https://github.com/NightMark720/coffeebuddy-lab/releases/download/v0.4.1/CoffeeBuddy-Lab-v0.4.1.zip) · [验收与反馈](TESTING.md) · [让 Agent 帮我安装](docs/install-prompt.md) · [手动安装与排错](docs/friend-setup.md) · [更新记录](CHANGELOG.md)
 
 <p>
   <img src="assets/cover_espresso.jpg" width="29%" alt="Espresso 卡面">
@@ -20,7 +20,7 @@
 | macOS | 双击 `Start-macOS.command` | `python3 server.py --open` |
 | Linux | 在终端运行 | `python3 server.py --open` |
 
-保持终端开启。如果浏览器没有自动打开，请访问 <http://127.0.0.1:7100/>。确认标签页显示 **v0.4.0**，打开饮品卡，选择「模拟演示」。确保没有未完成的任务后按 Ctrl+C 停止。已有旧版用户请先看[升级与备份](docs/friend-setup.md#升级与备份)。
+保持终端开启。如果浏览器没有自动打开，请访问 <http://127.0.0.1:7100/>。确认标签页显示 **v0.4.1**，打开饮品卡，选择「模拟演示」。确保没有未完成的任务后按 Ctrl+C 停止。已有旧版用户请先看[升级与备份](docs/friend-setup.md#升级与备份)。
 
 <details>
 <summary>开发者从 Git 获取源码</summary>

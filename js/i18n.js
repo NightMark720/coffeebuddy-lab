@@ -4,7 +4,7 @@
   const STORAGE_KEY = "coffeelab_language_v1";
   const ATTRIBUTE_NAMES = ["aria-label", "title", "placeholder", "alt"];
   const exact = {
-    "CoffeeBuddy Lab v0.4.0 — 饮品 / 调节 / 豆仓": "CoffeeBuddy Lab v0.4.0 — Drinks / Tune / Beans",
+    "CoffeeBuddy Lab v0.4.1 — 饮品 / 调节 / 豆仓": "CoffeeBuddy Lab v0.4.1 — Drinks / Tune / Beans",
     "饮品": "Drinks", "调节": "Tune", "豆仓": "Beans",
     "授权已失效，请退出后重新登录": "Authorization expired. Sign out and sign back in.",
     "刷新设备以查看已绑定的咖啡机": "Refresh to see your paired machines",

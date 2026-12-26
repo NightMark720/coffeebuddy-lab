@@ -18,6 +18,7 @@ let warmDrinksConnection;
 /* ============ 视图切换 ============ */
 $$(".nav-btn").forEach((btn) => {
   btn.addEventListener("click", () => {
+    cancelEditorGesture();
     $$(".nav-btn").forEach((b) => b.classList.remove("active"));
     btn.classList.add("active");
     $$(".view").forEach((v) => v.classList.remove("active"));
@@ -1690,12 +1691,14 @@ function editorRecipe(drink) {
 }
 
 function loadIntoLab(drink, inheritPlan = true) {
+  cancelEditorGesture();
   const { params: p, fromPlan } = inheritPlan ? editorRecipe(drink) : { params: drink.params, fromPlan: false };
   lab.fromPlan = fromPlan;
   lab.fromPreset = !fromPlan && !!drink.menuBaseline;
   lab.source = drink.key;
   lab.grams = p.grams; lab.grind = p.grind; lab.temp = p.temp;
   lab.nodes = p.stages ? p.stages.map((s, i) => ({ p: normalizePressure(s.p, i), vol: s.vol, rest: s.rest || 0, temp: s.temp ?? p.temp })) : [];
+  selectedNode = Math.min(selectedNode, Math.max(0, lab.nodes.length - 1));
   lab.yield = p.yield;
   lab.filterKind = filterBrewKind(p);
   syncYieldFromWater();
@@ -2026,7 +2029,6 @@ document.addEventListener("keydown", (event) => {
 let selectedNode = 0;
 
 function renderNodeVols() {
-  selectedNode = Math.min(selectedNode, Math.max(0, lab.nodes.length - 1));
   const current = lab.nodes[selectedNode];
   $("#node-vols").innerHTML = lab.nodes.map((n, i) => `
     <div class="node-vol" data-selected="${i === selectedNode}">
@@ -2046,8 +2048,8 @@ function renderNodeVols() {
     renderNodeVols(); renderEditor(); renderLabReadout(); updateRotaryDisplay();
   }));
   $$("#node-vols [data-select]").forEach((b) => b.addEventListener("click", () => {
-    selectedNode = +b.dataset.select;
-    renderNodeVols(); renderEditor();
+    cancelEditorGesture();
+    selectEditorNode(+b.dataset.select);
   }));
   $$("#node-vols [data-detail]").forEach((b) => b.addEventListener("click", () => {
     if (b.dataset.detail === "temp") current.temp = Math.max(85, Math.min(98, (current.temp ?? lab.temp) + +b.dataset.d));
@@ -2057,18 +2059,26 @@ function renderNodeVols() {
 }
 
 const ED = { w: 640, h: 340, pad: 36 };
-let draggingNode = -1;
+const editorSvg = $("#editor-svg");
+let editorGesture = null;
+let editorTap = null;
+let editorClicks = null;
 
 function edX(i) { return ED.pad + (i * (ED.w - ED.pad * 2)) / Math.max(1, lab.nodes.length - 1); }
 function edY(p) { return ED.h - ED.pad - (p / 12) * (ED.h - ED.pad * 2); }
-function pFromY(y) { return Math.max(0, Math.min(12, ((ED.h - ED.pad - y) / (ED.h - ED.pad * 2)) * 12)); }
+function editorNodeSelector(i) { return `#editor-svg .ed-node[data-i="${i}"]`; }
 
-function renderEditor() {
-  const svg = $("#editor-svg");
+function editorPaths() {
   const pts = lab.nodes.map((n, i) => ({ x: edX(i), y: edY(n.p) }));
   const path = smoothPath(pts);
   const area = `${path} L ${pts[pts.length - 1].x} ${ED.h - ED.pad} L ${pts[0].x} ${ED.h - ED.pad} Z`;
-  svg.innerHTML = `
+  return { path, area };
+}
+
+function renderEditor() {
+  cancelEditorGesture();
+  const { path, area } = editorPaths();
+  editorSvg.innerHTML = `
     ${lab.nodes.map((n, i) => `<line x1="${edX(i)}" y1="14" x2="${edX(i)}" y2="${ED.h - ED.pad}" stroke="#eee9e1" stroke-width="1"/>`).join("")}
     ${[0, 3, 6, 9, 12].map((v) => {
       const y = edY(v);
@@ -2076,42 +2086,143 @@ function renderEditor() {
               <text x="${ED.pad - 18}" y="${y + 4}" font-size="12" fill="#c4bcb0" text-anchor="end">${v}</text>`;
     }).join("")}
     <line x1="${ED.pad}" y1="${ED.h - ED.pad}" x2="${ED.w - ED.pad}" y2="${ED.h - ED.pad}" stroke="#d8d0c2" stroke-width="1.5"/>
-    <path d="${area}" fill="rgba(242,155,98,.08)"/>
-    <path d="${path}" fill="none" stroke="#f29b62" stroke-width="4" stroke-linecap="round"/>
+    <path data-editor-area d="${area}" fill="rgba(242,155,98,.08)"/>
+    <path data-editor-path d="${path}" fill="none" stroke="#f29b62" stroke-width="4" stroke-linecap="round"/>
     ${lab.nodes.map((n, i) => `
       <g class="ed-node${i === selectedNode ? " selected" : ""}" data-i="${i}" style="cursor:grab">
-        <circle cx="${edX(i)}" cy="${edY(n.p)}" r="11" fill="transparent"/>
         <circle cx="${edX(i)}" cy="${edY(n.p)}" r="7" fill="${i === selectedNode ? "#111" : "#fff"}" stroke="#111" stroke-width="2"/>
-        <text x="${edX(i)}" y="${edY(n.p) - 16}" font-size="13" font-weight="600" fill="#111" text-anchor="middle">${n.p}</text>
-        ${n.rest ? `<text x="${edX(i)}" y="${edY(n.p) + 26}" font-size="11" fill="#a0a0a0" text-anchor="middle">rest ${n.rest}s</text>` : ""}
+        <text data-pressure x="${edX(i)}" y="${edY(n.p) - 16}" font-size="13" font-weight="600" fill="#111" text-anchor="middle">${n.p}</text>
+        ${n.rest ? `<text data-rest x="${edX(i)}" y="${edY(n.p) + 26}" font-size="11" fill="#a0a0a0" text-anchor="middle">rest ${n.rest}s</text>` : ""}
       </g>`).join("")}
     <text x="${ED.w - ED.pad}" y="${ED.h - 10}" font-size="11" fill="#c4bcb0" text-anchor="end">bar → · 首段最低 4 bar · 整数调节</text>`;
-
-  $$("#editor-svg .ed-node").forEach((g) => {
-    g.addEventListener("pointerdown", (e) => {
-      selectedNode = +g.dataset.i;
-      draggingNode = selectedNode;
-      renderNodeVols();
-      g.setPointerCapture(e.pointerId);
-    });
-    g.addEventListener("pointermove", (e) => {
-      if (draggingNode < 0) return;
-      const rect = svg.getBoundingClientRect();
-      const y = ((e.clientY - rect.top) / rect.height) * ED.h;
-      lab.nodes[draggingNode].p = normalizePressure(pFromY(y), draggingNode);
-      renderEditor(); renderNodeVols(); renderLabReadout();
-    });
-    g.addEventListener("pointerup", () => { draggingNode = -1; renderEditor(); });
-    g.addEventListener("dblclick", () => {
-      if (lab.nodes.length > 2) {
-        lab.nodes.splice(+g.dataset.i, 1);
-        syncYieldFromWater();
-        lab.yieldDerived = true;
-        renderEditor(); renderNodeVols(); renderLabReadout(); updateRotaryDisplay();
-      }
-    });
-  });
 }
+
+function selectEditorNode(index) {
+  if (index === selectedNode) return;
+  const previous = $(editorNodeSelector(selectedNode));
+  previous.classList.remove("selected");
+  previous.querySelector("circle").setAttribute("fill", "#fff");
+  const current = $(editorNodeSelector(index));
+  current.classList.add("selected");
+  current.querySelector("circle").setAttribute("fill", "#111");
+  selectedNode = index;
+  renderNodeVols();
+}
+
+function setEditorPressure(index, pressure) {
+  const node = lab.nodes[index];
+  if (node.p === pressure) return;
+  node.p = pressure;
+  const { path, area } = editorPaths();
+  $("#editor-svg [data-editor-path]").setAttribute("d", path);
+  $("#editor-svg [data-editor-area]").setAttribute("d", area);
+  const group = $(editorNodeSelector(index));
+  const y = edY(pressure);
+  group.querySelector("circle").setAttribute("cy", y);
+  const label = group.querySelector("[data-pressure]");
+  label.setAttribute("y", y - 16);
+  label.textContent = pressure;
+  group.querySelector("[data-rest]")?.setAttribute("y", y + 26);
+  $(`#node-vols [data-select="${index}"]`).textContent = `P${index + 1} · ${pressure} bar`;
+}
+
+function editorHitNode(event) {
+  const matrix = editorSvg.getScreenCTM();
+  if (!matrix) return -1;
+  const spacing = Math.hypot(matrix.a, matrix.b) * (edX(1) - edX(0));
+  const radius = Math.min(event.pointerType === "touch" ? 22 : 16, spacing / 2);
+  const hit = lab.nodes.findIndex((node, index) => {
+    const x = edX(index), y = edY(node.p);
+    return Math.hypot(event.clientX - (matrix.a * x + matrix.c * y + matrix.e),
+      event.clientY - (matrix.b * x + matrix.d * y + matrix.f)) < radius;
+  });
+  if (hit >= 0) return hit;
+  const label = event.target.closest(".ed-node");
+  return label ? +label.dataset.i : -1;
+}
+
+function moveEditorGesture(event) {
+  const { index, x, y, pressure, tolerance } = editorGesture;
+  const dx = event.clientX - x, dy = event.clientY - y;
+  if (!editorGesture.moved && Math.hypot(dx, dy) < tolerance) return;
+  editorGesture.moved = true;
+  const inverse = editorSvg.getScreenCTM()?.inverse();
+  if (!inverse || !Number.isFinite(inverse.d)) return;
+  const offset = inverse.b * dx + inverse.d * dy;
+  setEditorPressure(index, normalizePressure(pressure - offset * 12 / (ED.h - 2 * ED.pad), index));
+}
+
+function cancelEditorGesture() {
+  const gesture = editorGesture;
+  editorGesture = editorTap = editorClicks = null;
+  if (!gesture) return;
+  if (editorSvg.hasPointerCapture(gesture.pointerId)) editorSvg.releasePointerCapture(gesture.pointerId);
+  editorSvg.style.cursor = "";
+  setEditorPressure(gesture.index, gesture.pressure);
+}
+
+editorSvg.addEventListener("pointerdown", (event) => {
+  if (editorGesture) return;
+  editorTap = null;
+  const index = !event.isPrimary || event.button !== 0 ? -1 : editorHitNode(event);
+  if (index < 0) {
+    editorClicks = null;
+    return;
+  }
+  editorSvg.setPointerCapture(event.pointerId);
+  editorGesture = {
+    index, pointerId: event.pointerId, x: event.clientX, y: event.clientY,
+    pressure: lab.nodes[index].p, tolerance: event.pointerType === "touch" ? 5 : 3, moved: false,
+  };
+  selectEditorNode(index);
+});
+editorSvg.addEventListener("pointermove", (event) => {
+  if (!editorGesture) {
+    if (event.pointerType === "mouse") editorSvg.style.cursor = editorHitNode(event) < 0 ? "" : "grab";
+    return;
+  }
+  if (event.pointerId !== editorGesture.pointerId) return;
+  if (event.buttons & 1) moveEditorGesture(event);
+  else cancelEditorGesture();
+});
+editorSvg.addEventListener("pointerup", (event) => {
+  if (event.pointerId !== editorGesture?.pointerId) return;
+  if (event.button !== 0) return cancelEditorGesture();
+  moveEditorGesture(event);
+  if (editorGesture.moved) editorClicks = null;
+  else editorTap = lab.nodes[editorGesture.index];
+  editorGesture = null;
+});
+editorSvg.addEventListener("pointerleave", () => { editorSvg.style.cursor = ""; });
+function cancelEditorPointer(event) {
+  if (event.pointerId === editorGesture?.pointerId) cancelEditorGesture();
+}
+editorSvg.addEventListener("pointercancel", cancelEditorPointer);
+editorSvg.addEventListener("lostpointercapture", cancelEditorPointer);
+globalThis.addEventListener?.("blur", cancelEditorGesture);
+globalThis.addEventListener?.("pagehide", cancelEditorGesture);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) cancelEditorGesture();
+});
+
+editorSvg.addEventListener("click", (event) => {
+  const node = editorTap;
+  editorTap = null;
+  if (node && event.detail === 1) editorClicks = { node, detail: 1 };
+  else if (node && event.detail === 2 && editorClicks?.detail === 1 && editorClicks.node === node) editorClicks.detail = 2;
+  else editorClicks = null;
+});
+editorSvg.addEventListener("dblclick", () => {
+  const index = editorClicks?.detail === 2 ? lab.nodes.indexOf(editorClicks.node) : -1;
+  editorClicks = null;
+  if (index < 0 || lab.nodes.length <= 2) return;
+  lab.nodes.splice(index, 1);
+  lab.nodes[0].p = normalizePressure(lab.nodes[0].p, 0);
+  selectedNode = Math.min(selectedNode, lab.nodes.length - 1);
+  syncYieldFromWater();
+  lab.yieldDerived = true;
+  renderEditor(); renderNodeVols(); renderLabReadout(); updateRotaryDisplay();
+});
 
 function waterTotal() { return lab.nodes.reduce((a, n) => a + n.vol, 0); }
 
@@ -2178,6 +2289,7 @@ function renderLabReadout() {
 
 $("#btn-add-node").addEventListener("click", () => {
   if (lab.nodes.length >= MACHINE.caps.maxStages) return;
+  cancelEditorGesture();
   const last = lab.nodes[lab.nodes.length - 1];
   lab.nodes.push({ p: normalizePressure(last.p - 1, lab.nodes.length), vol: 15, rest: 0, temp: lab.temp });
   syncYieldFromWater();
@@ -2287,6 +2399,7 @@ async function createCustomDrink() {
 }
 
 async function saveDrink() {
+  cancelEditorGesture();
   const source = DRINKS.find((d) => d.key === lab.source);
   if (lab.filterKind) {
     const error = filterBrewError(recipeParamsFromLab());
