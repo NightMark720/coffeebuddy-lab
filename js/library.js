@@ -59,6 +59,7 @@ const PersonalLibrary = (() => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     } : { cache: "no-store" });
+    if (response.status === 409 && body?.deleteDrink) throw new Error("drink_busy");
     if (!response.ok) throw new Error("Personal library is unavailable");
     const result = await response.json();
     data = result.data;
@@ -91,6 +92,10 @@ const PersonalLibrary = (() => {
     open,
     all: (collection) => data[collection] || {},
     save: (collection, key, value) => submit({ save: entry(collection, key, value) }),
+    async deleteDrink(key) {
+      await submit({ deleteDrink: key });
+      if (data.hiddenDrinks?.[key] !== true) throw new Error("Drink deletion was not persisted");
+    },
     refresh: () => submit(),
   };
 })();

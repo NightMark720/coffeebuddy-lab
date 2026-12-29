@@ -126,6 +126,27 @@ class Handler(SimpleHTTPRequestHandler):
                 payload = json.loads(self.rfile.read(length))
                 if not isinstance(payload, dict):
                     raise ValueError("Invalid library payload")
+            if payload is not None and set(payload) == {"deleteDrink"}:
+                from live_brew import live, preview_expired
+
+                key = payload["deleteDrink"]
+                if not live.setup_lock.acquire(timeout=0.25):
+                    return self._json(409, {"ok": False, "error": "drink_busy"})
+                try:
+                    with live.lock, queue_lock():
+                        preview = live.preview
+                        busy = (preview is not None and preview["body"].get("drinkKey") == key
+                                and not preview_expired(preview)) or any(
+                            job.get("drinkKey") == key and job["phase"] in {"pending", "claimed"}
+                            for job in read_queue()
+                        )
+                        if not busy:
+                            data = access_library(payload)
+                finally:
+                    live.setup_lock.release()
+                if busy:
+                    return self._json(409, {"ok": False, "error": "drink_busy"})
+                return self._json(200, {"ok": True, "data": data})
             if payload is not None:
                 access_library(payload)
             retry_brew_records()

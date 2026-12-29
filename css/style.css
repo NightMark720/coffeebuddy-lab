@@ -216,9 +216,10 @@ main{padding-top:70px}
 
 /* ---------- 展开的内页（spread） ---------- */
 .spread{
+  --spread-paper:#CE4F2F;
   position:absolute;
   width:min(800px,94vw);
-  display:flex;background:#CE4F2F;color:#171713;
+  display:flex;background:var(--spread-paper);color:#171713;
   border:2px solid #171713;box-shadow:8px 8px 0 #4F252E;
   opacity:0;pointer-events:none;
   transform:scale(.9) translateY(16px);
@@ -246,8 +247,9 @@ main{padding-top:70px}
 .spread .drink-bean{margin-bottom:10px}
 .spread .spec td{padding:6px 2px;color:#171713;border-bottom-color:rgba(23,23,19,.3)}
 .spread .spec td:first-child,.spread .spec td:last-child{color:#171713}
-#curve-svg{width:100%;height:170px}
+#curve-svg{width:100%;height:170px;flex:none}
 #curve-svg[hidden]{display:none}
+.curve-pressure{paint-order:stroke;stroke:var(--spread-paper);stroke-width:2;stroke-linejoin:round}
 .stage-chips{display:flex;gap:8px;margin:10px 0 14px;flex-wrap:wrap}
 .chip{
   font-size:10.5px;letter-spacing:.05em;color:#171713;
@@ -358,6 +360,7 @@ main{padding-top:70px}
 .node-vol .nv-p{width:auto!important;padding:2px 4px;border-color:transparent!important;color:var(--muted);font-size:10px}
 .node-vol[data-selected="true"]{border-color:var(--ink)}
 .node-vol[data-selected="true"] .nv-p{color:var(--ink)}
+.node-vol .nv-p:hover{background:transparent;color:var(--ink)}
 .node-inspector{
   flex:1 0 100%;display:flex;align-items:center;gap:16px;flex-wrap:wrap;
   padding:10px 12px;border:1px solid var(--hairline);border-radius:9px;font-size:11px;color:var(--ink-soft);
@@ -865,6 +868,8 @@ main{padding-top:70px}
 .card-customize-link:hover span,.card-customize-link:focus-visible span{transform:translate(2px,-2px)}
 .card-customize-link:focus-visible{outline:2px solid #171713;outline-offset:3px}
 .card-customize-link[hidden]{display:none}
+#btn-delete-card:disabled{opacity:.55;cursor:default}
+#btn-delete-card:disabled span{transform:none}
 /* 位置使用 transform，保留磁贴入场动画的独立 translate。 */
 .magnet .m-flavor{position:absolute;z-index:4;object-fit:contain;pointer-events:none}
 .magnet .m-flavor[hidden]{display:none}

@@ -4,7 +4,7 @@
   const STORAGE_KEY = "coffeelab_language_v1";
   const ATTRIBUTE_NAMES = ["aria-label", "title", "placeholder", "alt"];
   const exact = {
-    "CoffeeBuddy Lab v0.4.1 — 饮品 / 调节 / 豆仓": "CoffeeBuddy Lab v0.4.1 — Drinks / Tune / Beans",
+    "CoffeeBuddy Lab v0.4.2 — 饮品 / 调节 / 豆仓": "CoffeeBuddy Lab v0.4.2 — Drinks / Tune / Beans",
     "饮品": "Drinks", "调节": "Tune", "豆仓": "Beans",
     "授权已失效，请退出后重新登录": "Authorization expired. Sign out and sign back in.",
     "刷新设备以查看已绑定的咖啡机": "Refresh to see your paired machines",
@@ -54,6 +54,10 @@
     "关闭{bean}介绍": "Close {bean} details",
     "删除{bean}": "Delete {bean}",
     "再次点击确认删除{bean}": "Click again to delete {bean}",
+    "删除卡片": "Delete card",
+    "删除「{drink}」？已保存的冲煮记录会保留。": "Delete “{drink}”? Your saved brew history will be kept.",
+    "冲煮中或等待确认时无法删除卡片。": "You can’t delete a card while its brew is running or awaiting confirmation.",
+    "删除卡片失败，请检查本地服务后重试。": "Could not delete the card. Check the local server and try again.",
     "{drink} 参数冲泡确认卡": "{drink} brew parameter check",
     "杯子已放好，确认冲泡": "Cup in place · Start brew",
     "正在核对机器和配方…": "Checking machine and recipe…",

@@ -86,6 +86,13 @@
     layers[kind].parent.setAttribute("transform", `translate(${x} ${y})`);
   }
 
+  function setStickerImage(image, item) {
+    applyCardArtSource(image, item, (src) => {
+      if (src) image.setAttribute("href", src);
+      else image.removeAttribute("href");
+    });
+  }
+
   function renderLayer(kind) {
     const layer = layers[kind];
     const item = assets[kind].find((asset) => asset.id === draft[kind]);
@@ -93,10 +100,10 @@
     layer.parent.style.display = item ? "" : "none";
     if (!item) return;
     layer.item = item;
-    if (item.box && !item.mask) prepareHitMask(item);
+    if (item.box && !item.mask) prepareHitMask(item).catch(() => {});
     layer.edge = item.edge || 898;
     layer.curl = { cup: 76, decoration: 38, flavor: 32 }[kind];
-    layer.image.setAttribute("href", item.src);
+    setStickerImage(layer.image, item);
     position(kind, draft.positions[kind]);
     paint(layer, 0);
   }
@@ -162,7 +169,7 @@
         button.append(tile);
         const size = kind === "flavor" ? [256, 256] : [768, 1024];
         const sticker = createSticker(tile, "book-" + item.id, ...size);
-        sticker.image.setAttribute("href", item.src);
+        setStickerImage(sticker.image, item);
         sticker.edge = item.edge || 512;
         sticker.curl = { cup: 83, decoration: 42, flavor: 124 }[kind];
         paint(sticker, 0);
@@ -274,17 +281,16 @@
   }
 
   // 只在首次选中时采样透明度。拖动时直接读内存，装饰之间的空隙仍可选中下方的杯子。
-  function prepareHitMask(item) {
+  async function prepareHitMask(item) {
     const image = new Image();
-    image.onload = () => {
-      const canvas = document.createElement("canvas");
-      canvas.width = 192;
-      canvas.height = 256;
-      const ctx = canvas.getContext("2d");
-      ctx.drawImage(image, 0, 0, 192, 256);
-      item.mask = ctx.getImageData(0, 0, 192, 256).data;
-    };
-    image.src = item.src;
+    image.src = await cardArtSource(item);
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = 192;
+    canvas.height = 256;
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(image, 0, 0, 192, 256);
+    item.mask = ctx.getImageData(0, 0, 192, 256).data;
   }
 
   function touches(item, x, y, radius) {
@@ -479,6 +485,7 @@
   // 将当前草稿展平，导出时不带折角、阴影、定位线或外部资源引用。
   async function exportCard() {
     place();
+    const name = drink.name;
     const appearance = resolveCardSelection(drink, draft, assets);
     const svg = document.createElementNS(card.namespaceURI, "svg");
     svg.setAttribute("width", "768");
@@ -486,15 +493,18 @@
     svg.append($("#book-paper").cloneNode(true), $("#custom-preview-paper").cloneNode(true), $("#book-caption").cloneNode(true));
     svg.style.background = "white";
     svg.style.fontFamily = getComputedStyle(card).fontFamily;
-    for (const kind of kinds) {
-      if (!appearance[kind]) continue;
+    const stickers = kinds.filter((kind) => appearance[kind]).map(async (kind) => {
       const image = layers[kind].image.cloneNode();
       const [x, y] = draft.positions[kind];
       image.setAttribute("transform", `translate(${x} ${y})`);
       svg.append(image);
-    }
+      image.setAttribute("href", await cardArtSource(appearance[kind]));
+    });
+    await Promise.all(stickers);
     await Promise.all([...svg.querySelectorAll("image")].map(async (image) => {
-      const response = await fetch(image.getAttribute("href"));
+      const src = image.getAttribute("href");
+      if (src.startsWith("data:")) return;
+      const response = await fetch(src);
       if (!response.ok) throw new Error("Sticker unavailable");
       const reader = new FileReader();
       const data = new Promise((resolve, reject) => {
@@ -513,7 +523,7 @@
     canvas.getContext("2d").drawImage(rendered, 0, 0);
     const link = document.createElement("a");
     link.href = canvas.toDataURL("image/png");
-    link.download = "CoffeeBuddy-" + drink.name + ".png";
+    link.download = "CoffeeBuddy-" + name + ".png";
     link.click();
   }
 

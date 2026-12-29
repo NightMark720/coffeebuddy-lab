@@ -61,6 +61,7 @@ def library_state(connection):
     )
     for collection, key, value in rows:
         data[collection][key] = json.loads(value)
+    data["hiddenDrinks"] = dict.fromkeys((row[0] for row in connection.execute("SELECT key FROM hidden_drinks")), True)
     return data
 
 
@@ -77,6 +78,7 @@ def open_library():
                 PRIMARY KEY (collection, key)
             )"""
         )
+        connection.execute("CREATE TABLE IF NOT EXISTS hidden_drinks (key TEXT PRIMARY KEY NOT NULL)")
         yield connection
 
 
@@ -92,14 +94,34 @@ def write_library(connection, payload):
         raise ValueError("Invalid library request")
     if set(payload) == {"import"} and isinstance(payload["import"], list):
         entries = [validate_entry(entry) for entry in payload["import"]]
-        connection.executemany("INSERT OR IGNORE INTO entries VALUES (?, ?, ?)", entries)
+        connection.executemany(
+            """INSERT OR IGNORE INTO entries SELECT ?1, ?2, ?3
+               WHERE ?1 NOT IN ('drinks', 'beanSelections', 'cardAppearances')
+                  OR NOT EXISTS (SELECT 1 FROM hidden_drinks WHERE key = ?2)""",
+            entries,
+        )
     elif set(payload) == {"save"}:
         entry = validate_entry(payload["save"])
+        if entry[0] in {"drinks", "beanSelections", "cardAppearances"} and entry[1].startswith("custom-"):
+            connection.execute("BEGIN IMMEDIATE")
+            if connection.execute("SELECT 1 FROM hidden_drinks WHERE key = ?", (entry[1],)).fetchone():
+                raise ValueError("Drink has been deleted")
         connection.execute(
             """INSERT INTO entries VALUES (?, ?, ?)
                ON CONFLICT(collection, key) DO UPDATE SET value = excluded.value""",
             entry,
         )
+    elif set(payload) == {"deleteDrink"}:
+        key = payload["deleteDrink"]
+        if not isinstance(key, str) or not re.fullmatch(r"custom-[a-zA-Z0-9_-]{1,113}", key):
+            raise ValueError("Invalid custom drink key")
+        removed = connection.execute(
+            """INSERT OR IGNORE INTO hidden_drinks (key)
+               SELECT key FROM entries WHERE collection = 'drinks' AND key = ?""",
+            (key,),
+        )
+        if not removed.rowcount and not connection.execute("SELECT 1 FROM hidden_drinks WHERE key = ?", (key,)).fetchone():
+            raise ValueError("Unknown custom drink")
     else:
         raise ValueError("Invalid library request")
 

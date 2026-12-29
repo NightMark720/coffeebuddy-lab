@@ -56,6 +56,132 @@ const CARD_LAYOUT = {
   flavor: { bounds: [-275, 275, -296, 266], origin: [181, 204] },
 };
 
+// 滴滤装饰在原画布上缩放后，再叠加用户保存的拖动偏移。
+const DRIP_DECORATION_LAYOUT = [
+  [
+    { scale: .70, origin: [.26, .38], crop: [0, 384], art: [58, 245, 219, 243, 710] },
+    { scale: .70, origin: [.76, .38], crop: [384, 384], art: [461, 275, 249, 250, 1071] },
+  ],
+  [{ scale: .58, origin: [.50, .2827], shift: [-.22, .09] }],
+  [{ scale: .52, origin: [.50, .2925], shift: [.23, .12] }],
+];
+const dripDecorationSources = new Map();
+const pendingCardArt = new WeakMap();
+let dripStaticCover;
+
+function dripDecorationArt(base, index) {
+  const parts = DRIP_DECORATION_LAYOUT[index].map((layout) => {
+    const { scale, origin, shift = [0, 0], crop = [0, 768], art = base } = layout;
+    const [dx, dy] = origin.map((coordinate, axis) =>
+      [768, 1024][axis] * (coordinate * (1 - scale) + shift[axis]));
+    const [x, y, w, h, edge] = art;
+    return {
+      crop, scale, dx, dy,
+      bounds: [x * scale + dx, y * scale + dy, (x + w) * scale + dx, (y + h) * scale + dy],
+      edge: edge * scale + dx + dy,
+    };
+  });
+  const left = Math.floor(Math.min(...parts.map((part) => part.bounds[0])));
+  const top = Math.floor(Math.min(...parts.map((part) => part.bounds[1])));
+  const right = Math.ceil(Math.max(...parts.map((part) => part.bounds[2])));
+  const bottom = Math.ceil(Math.max(...parts.map((part) => part.bounds[3])));
+  return {
+    parts, box: [left, top, right - left, bottom - top],
+    center: [(left + right) / 2, (top + bottom) / 2],
+    edge: Math.ceil(Math.max(...parts.map((part) => part.edge))),
+  };
+}
+
+async function loadCardArtImage(src) {
+  const image = new Image();
+  image.src = src;
+  await image.decode();
+  return image;
+}
+
+function createCardArtCanvas() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 768;
+  canvas.height = 1024;
+  return canvas;
+}
+
+async function composeDripDecoration(item) {
+  const image = await loadCardArtImage(item.src);
+  const canvas = createCardArtCanvas();
+  const ctx = canvas.getContext("2d");
+  for (const { crop: [left, width], scale, dx, dy } of item.parts) {
+    ctx.drawImage(image, left, 0, width, 1024, left * scale + dx, dy, width * scale, 1024 * scale);
+  }
+  return canvas.toDataURL("image/png");
+}
+
+function cardArtSource(item) {
+  if (!item.parts) return item.src;
+  if (!dripDecorationSources.has(item.src)) {
+    const source = composeDripDecoration(item);
+    dripDecorationSources.set(item.src, source);
+    source.then((url) => dripDecorationSources.set(item.src, url), () => dripDecorationSources.delete(item.src));
+  }
+  return dripDecorationSources.get(item.src);
+}
+
+function applyCardArtSource(element, item, paint) {
+  const source = cardArtSource(item);
+  if (typeof source === "string") {
+    pendingCardArt.delete(element);
+    paint(source);
+    return;
+  }
+  pendingCardArt.set(element, source);
+  paint(null);
+  source.then((url) => {
+    if (pendingCardArt.get(element) === source) paint(url);
+  }, () => {});
+}
+
+// 静态卡型图保留模板的方角色纸和默认杯型，不读取用户卡面。
+async function composeDripStaticCover(drink) {
+  const { cup, decoration } = cardAssetsFor(drink);
+  const [paper, cupImage, decorationImage] = await Promise.all([
+    loadCardArtImage(drink.blockImg),
+    loadCardArtImage(cup[0].src),
+    Promise.resolve(cardArtSource(decoration[0])).then(loadCardArtImage),
+  ]);
+  const canvas = createCardArtCanvas();
+  const ctx = canvas.getContext("2d");
+  const { left, right, top, bottom } = cardBlock(drink);
+  const x = Math.round(canvas.width * left / 100), y = Math.round(canvas.height * top / 100);
+  const width = Math.round(canvas.width * (100 - right) / 100) - x;
+  const height = Math.round(canvas.height * (100 - bottom) / 100) - y;
+  const scale = Math.max(width / paper.naturalWidth, height / paper.naturalHeight);
+  const sourceWidth = width / scale, sourceHeight = height / scale;
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(paper, (paper.naturalWidth - sourceWidth) / 2, (paper.naturalHeight - sourceHeight) / 2,
+    sourceWidth, sourceHeight, x, y, width, height);
+  ctx.drawImage(cupImage, 0, 0);
+  ctx.drawImage(decorationImage, 0, 0);
+  return canvas.toDataURL("image/jpeg", .94);
+}
+
+function applyDripStaticCover(image) {
+  const drink = drinkTemplateOf("drip");
+  if (!dripStaticCover) {
+    dripStaticCover = composeDripStaticCover(drink);
+    dripStaticCover.then((url) => { dripStaticCover = url; }, () => { dripStaticCover = null; });
+  }
+  if (typeof dripStaticCover === "string") {
+    image.src = dripStaticCover;
+    return;
+  }
+  image.removeAttribute("src");
+  const paint = (url) => {
+    if (!image.hasAttribute("src")) image.src = url;
+  };
+  dripStaticCover.then(paint, () => paint(drink.cover));
+}
+
 function cardFamily(drink) {
   return drink?.cardType || drink?.key;
 }
@@ -85,6 +211,7 @@ function cardAssetsFor(drink) {
         src: `assets/layer/${prefix}_${family}${suffix}.png`,
         box: [x, y, w, h], edge,
         center: [x + w / 2, y + h / 2],
+        ...(!cup && family === "drip" ? dripDecorationArt([x, y, w, h, edge], index) : {}),
       };
     });
   }
@@ -162,6 +289,9 @@ function renderStickerThumb(button, drink, appearance) {
   applyCardBlock(magnet, drink);
   magnet.querySelector(".m-block").style.backgroundImage = `url("${appearance.paper.src}")`;
   magnet.querySelector(".m-cup").src = appearance.cup.src;
-  magnet.querySelector(".m-scatter").src = appearance.decoration.src;
+  const scatter = magnet.querySelector(".m-scatter");
+  applyCardArtSource(scatter, appearance.decoration, (src) => {
+    if (src) scatter.src = src;
+  });
   positionCardStickers(magnet, appearance);
 }

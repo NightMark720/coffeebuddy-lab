@@ -10,6 +10,7 @@ const escapeHTML = (value) => String(value).replace(/[&<>"']/g, (character) => (
 
 let currentDrink = DRINKS[0];
 let currentIndex = 0;
+let drinkSwitchTimer;
 
 /* ============ 机器切换 ============ */
 let connectionVersion;
@@ -385,11 +386,11 @@ document.addEventListener("keydown", (event) => {
 function renderThumbs() {
   $("#thumbs").innerHTML = DRINKS.map((d, i) => `
     <button class="thumb ${i === currentIndex ? "active" : ""}" data-i="${i}" title="${escapeHTML(d.name)}" data-i18n-ignore>
-      <img src="${d.cover}" alt="${escapeHTML(d.name)}">
+      ${cardFamily(d) === "drip" ? "" : `<img src="${d.cover}" alt="${escapeHTML(d.name)}">`}
     </button>`).join("");
   $$(".thumb").forEach((button, index) => {
     const drink = DRINKS[index];
-    if (drink.appearance || PersonalLibrary.all("cardAppearances")[drink.key]) {
+    if (cardFamily(drink) === "drip" || drink.appearance || PersonalLibrary.all("cardAppearances")[drink.key]) {
       const appearance = resolveCardAppearance(drink);
       if (appearance) renderStickerThumb(button, drink, appearance);
     }
@@ -415,21 +416,28 @@ function applyTilt() {
 
 function switchDrink(i) {
   if (i === currentIndex) return;
+  const drink = DRINKS[i];
   closeSpread(true);
   const card = $("#card3d");
   card.classList.add("hide");
-  setTimeout(() => {
-    currentIndex = i;
-    currentDrink = DRINKS[i];
-    card.classList.add("enter");
+  clearTimeout(drinkSwitchTimer);
+  drinkSwitchTimer = setTimeout(() => {
     card.classList.remove("hide");
-    $("#cover-img").src = currentDrink.cover;
-    applyTilt();
-    renderCaption();
-    renderThumbs();
-    applyFrontLayers();
+    if (!DRINKS.includes(drink)) return;
+    card.classList.add("enter");
+    setFrontDrink(drink);
     requestAnimationFrame(() => requestAnimationFrame(() => card.classList.remove("enter")));
   }, 300);
+}
+
+function setFrontDrink(drink) {
+  currentIndex = DRINKS.indexOf(drink);
+  currentDrink = drink;
+  $("#cover-img").src = drink.cover;
+  applyTilt();
+  renderCaption();
+  renderThumbs();
+  applyFrontLayers();
 }
 
 /* 正面呈现：有 layer 素材的饮品走分层磁贴，其余保持整张封面 */
@@ -446,11 +454,16 @@ function applyFrontLayers() {
   if (layer) {
     applyCardBlock(front, currentDrink);
     const cupUrl = new URL(layer.cup, document.baseURI).href;
-    const scatterUrl = new URL(layer.scatter, document.baseURI).href;
     $("#m-cup").src = cupUrl;
-    $("#m-scatter").src = scatterUrl;
     $("#m-cup-glaze").style.setProperty("--glaze-img", `url("${cupUrl}")`);
-    $("#m-scatter-glaze").style.setProperty("--glaze-img", `url("${scatterUrl}")`);
+    const scatter = $("#m-scatter"), glaze = $("#m-scatter-glaze");
+    applyCardArtSource(scatter, appearance?.decoration || { src: layer.scatter }, (src) => {
+      scatter.style.visibility = glaze.style.visibility = src ? "" : "hidden";
+      if (!src) return;
+      const url = new URL(src, document.baseURI).href;
+      scatter.src = url;
+      glaze.style.setProperty("--glaze-img", `url("${url}")`);
+    });
     const blockImg = appearance ? appearance.paper.src : currentDrink.blockImg;
     front.style.setProperty("--block-img", `url("${new URL(blockImg, document.baseURI).href}")`);
     playAssemble();
@@ -495,28 +508,52 @@ function renderCardName(element, drink) {
 }
 
 /* ---- 展开内页 ---- */
-function renderCurve(svg, stages, { w = 320, h = 200, pad = 14 } = {}) {
-  const maxP = 12, n = stages.length;
+let spreadCurveStages;
+
+function renderCurve(svg, stages, width) {
+  const height = 170, left = 36, right = width - 20, top = 25, bottom = height - 27;
+  const maxP = 12;
+  const yAt = pressure => bottom - (pressure / maxP) * (bottom - top);
   const pts = stages.map((s, i) => ({
-    x: pad + (i * (w - pad * 2)) / Math.max(1, n - 1),
-    y: h - pad - (s.p / maxP) * (h - pad * 2),
+    x: left + (i * (right - left)) / Math.max(1, stages.length - 1),
+    y: yAt(s.p),
   }));
-  // 区域填充
-  const area = `${smoothPath(pts)} L ${pts[pts.length - 1].x} ${h - pad} L ${pts[0].x} ${h - pad} Z`;
+  const line = pts.slice(1).reduce((path, point, index) => {
+    const previous = pts[index], before = pts[index - 1] ?? previous, after = pts[index + 2] ?? point;
+    const minY = Math.min(previous.y, point.y), maxY = Math.max(previous.y, point.y);
+    const clampY = y => Math.min(maxY, Math.max(minY, y));
+    const x1 = previous.x + (point.x - before.x) / 6, x2 = point.x - (after.x - previous.x) / 6;
+    const y1 = clampY(previous.y + (point.y - before.y) / 6), y2 = clampY(point.y - (after.y - previous.y) / 6);
+    return `${path} C ${x1} ${y1}, ${x2} ${y2}, ${point.x} ${point.y}`;
+  }, `M ${pts[0].x} ${pts[0].y}`);
+  const area = `${line} L ${pts.at(-1).x} ${bottom} L ${pts[0].x} ${bottom} Z`;
+  svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
   svg.innerHTML = `
     ${[3, 6, 9, 12].map((v) => {
-      const y = h - pad - (v / maxP) * (h - pad * 2);
-      return `<line x1="${pad}" y1="${y}" x2="${w - pad}" y2="${y}" stroke="rgba(23,23,19,.18)" stroke-width="1"/>
-              <text x="${pad - 4}" y="${y + 3}" font-size="7" fill="#171713" text-anchor="end">${v}</text>`;
+      const y = yAt(v);
+      return `<line x1="${left}" y1="${y}" x2="${right}" y2="${y}" stroke="rgba(23,23,19,.18)" stroke-width="1"/>
+              <text x="15" y="${y + 3}" font-size="8.5" fill="#171713" text-anchor="end">${v}</text>`;
     }).join("")}
     <path d="${area}" fill="rgba(255,239,210,.24)"/>
-    <path d="${smoothPath(pts)}" fill="none" stroke="#171713" stroke-width="1.8" stroke-linecap="round"/>
-    ${pts.map((p, i) => `
-      <circle cx="${p.x}" cy="${p.y}" r="4" fill="#FFEFD2" stroke="#171713" stroke-width="1.4"/>
-      <text x="${p.x}" y="${p.y - 9}" font-size="8.5" fill="#171713" text-anchor="middle" font-weight="600">${stages[i].p} bar</text>
-    `).join("")}
-    <text x="${w - pad}" y="${h - 2}" font-size="7" fill="#171713" text-anchor="end">PRESSURE PROFILE</text>`;
+    <path d="${line}" fill="none" stroke="#171713" stroke-width="1.8" stroke-linecap="round"/>
+    ${pts.map((p, i) => {
+      const neighbors = [pts[i - 1], pts[i + 1]].filter(Boolean);
+      const below = neighbors.every(point => point.y <= p.y) && neighbors.some(point => point.y < p.y);
+      return `<circle cx="${p.x}" cy="${p.y}" r="4" fill="#FFEFD2" stroke="#171713" stroke-width="1.4"/>
+        <text class="curve-pressure" x="${p.x}" y="${p.y + (below ? 15 : -9)}" font-size="10" fill="#171713" text-anchor="middle" font-weight="600">${escapeHTML(stages[i].p)} bar</text>`;
+    }).join("")}
+    <text x="${right}" y="${height - 3}" font-size="8.5" fill="#171713" text-anchor="end">PRESSURE PROFILE</text>`;
 }
+
+function renderSpreadCurve() {
+  const svg = $("#curve-svg");
+  if (spreadCurveStages?.length && svg.clientWidth) {
+    renderCurve(svg, spreadCurveStages, svg.clientWidth);
+  }
+}
+
+if (typeof ResizeObserver === "function") new ResizeObserver(renderSpreadCurve).observe($("#spread .page.left"));
+else globalThis.addEventListener?.("resize", renderSpreadCurve);
 
 function renderRecipeBean(bean) {
   const personal = bean.personal ? " data-i18n-ignore" : "";
@@ -584,6 +621,8 @@ function targetText(rows, language) {
   return rows.map(([label, value]) => `${I18N.t(label, language)} · ${I18N.t(value, language)}`).join("\n");
 }
 
+let spreadTimer;
+
 function openSpread() {
   warmDrinksConnection();
   closeMiniBeanVault();
@@ -597,8 +636,11 @@ function openSpread() {
   });
   renderRecipeBean(bean);
   $("#btn-customize-card").hidden = !supportsCardCustomization(currentDrink);
+  $("#btn-delete-card").hidden = !currentDrink.key.startsWith("custom-");
+  updateDeleteDrinkButton();
 
   const kind = filterBrewKind(p);
+  spreadCurveStages = kind ? null : p.stages;
   $("#curve-svg").toggleAttribute("hidden", !!kind);
   if (kind) {
     $("#stage-chips").innerHTML = "";
@@ -607,7 +649,7 @@ function openSpread() {
     $("#sp-spec").innerHTML = filterSpecRows(p, kind)
       .map(([label, value]) => `<tr><td>${label}</td><td>${escapeHTML(value)}</td></tr>`).join("");
   } else {
-    renderCurve($("#curve-svg"), p.stages);
+    renderSpreadCurve();
 
     $("#stage-chips").innerHTML = p.stages.map((s, i) => `<span class="chip">P${i + 1} <b>${s.p} bar</b> · ${s.vol}ml${s.rest ? ` · 静置${s.rest}s` : ""}${Number.isFinite(s.temp) ? ` · ${s.temp} °C` : ""}</span>`).join("");
 
@@ -640,7 +682,8 @@ function openSpread() {
   }
 
   $("#card3d").classList.add("flipped");
-  setTimeout(() => {
+  clearTimeout(spreadTimer);
+  spreadTimer = setTimeout(() => {
     $("#card3d").style.opacity = "0";
     $("#spread").classList.add("open");
     $("#spread").setAttribute("aria-hidden", "false");
@@ -648,7 +691,10 @@ function openSpread() {
 }
 
 function closeSpread(instant = false) {
+  clearTimeout(spreadTimer);
+  spreadCurveStages = null;
   $("#stage").classList.remove("is-spread");
+  $("#btn-delete-card").hidden = true;
   $("#drink-bean-trigger").tabIndex = 0;
   $("#spread").classList.remove("open");
   $("#spread").setAttribute("aria-hidden", "true");
@@ -670,6 +716,83 @@ $("#btn-tune").addEventListener("click", () => {
 });
 $("#btn-brew").addEventListener("click", () => brewReal(currentDrink));
 $("#btn-brew-sim").addEventListener("click", () => startBrew(currentDrink));
+
+const drinkDeletionNotice = "coffeelab_drink_deleted_v1";
+let deletingDrink = false;
+
+function drinkInUse(key) {
+  return realJob?.drink.key === key || confirmResolve?.drinkKey === key;
+}
+
+function updateDeleteDrinkButton() {
+  $("#btn-delete-card").disabled = deletingDrink || drinkInUse(currentDrink.key);
+}
+
+function applyDeletedDrinks() {
+  const hidden = PersonalLibrary.all("hiddenDrinks");
+  const visible = drink => hidden[drink.key] !== true;
+  const index = DRINKS.indexOf(currentDrink);
+  const nextIndex = DRINKS.slice(0, index).filter(visible).length;
+  const remaining = DRINKS.filter(visible);
+  if (remaining.length === DRINKS.length) return;
+  DRINKS.splice(0, DRINKS.length, ...remaining);
+  if (!visible(currentDrink)) {
+    clearTimeout(drinkSwitchTimer);
+    $("#card3d").classList.remove("hide");
+    if ($("#card-custom-overlay").open) $("#card-custom-overlay").close();
+    closeSpread(true);
+    setFrontDrink(DRINKS[Math.min(nextIndex, DRINKS.length - 1)]);
+  } else {
+    currentIndex = DRINKS.indexOf(currentDrink);
+    renderThumbs();
+  }
+  if (hidden[lab.source] === true) {
+    if ($("#save-drink-overlay").classList.contains("open")) closeSaveDrinkDialog(false);
+    loadIntoLab(currentDrink);
+    renderLab();
+  }
+  renderRecent();
+}
+
+async function refreshDeletedDrinks() {
+  try { await PersonalLibrary.refresh(); }
+  catch { return; }
+  applyDeletedDrinks();
+}
+
+async function deleteCurrentDrink() {
+  const drink = currentDrink;
+  if (deletingDrink || !drink.key.startsWith("custom-") || drinkInUse(drink.key)) return;
+  const message = I18N.t("删除「{drink}」？已保存的冲煮记录会保留。").replace("{drink}", () => drink.name);
+  if (!globalThis.confirm(message)) return;
+  deletingDrink = true;
+  const spread = $("#spread");
+  spread.inert = true;
+  updateDeleteDrinkButton();
+  let removed = false;
+  try {
+    await PersonalLibrary.deleteDrink(drink.key);
+    removed = true;
+  } catch (error) {
+    showToast(error.message === "drink_busy" ? "冲煮中或等待确认时无法删除卡片。" : "删除卡片失败，请检查本地服务后重试。");
+  } finally {
+    deletingDrink = false;
+    spread.inert = false;
+    updateDeleteDrinkButton();
+  }
+  if (!removed) {
+    if (currentDrink === drink && !$("#btn-delete-card").hidden) $("#btn-delete-card").focus({ preventScroll: true });
+    return;
+  }
+  applyDeletedDrinks();
+  try { localStorage.setItem(drinkDeletionNotice, String(Date.now())); } catch {}
+  $("#thumbs .thumb.active")?.focus({ preventScroll: true });
+}
+
+$("#btn-delete-card").addEventListener("click", deleteCurrentDrink);
+globalThis.addEventListener?.("storage", event => {
+  if (event.key === drinkDeletionNotice && event.newValue) void refreshDeletedDrinks();
+});
 
 /* ============ 冲煮动效（模拟） ============ */
 let brewTimer = null;
@@ -926,6 +1049,8 @@ function askRealConfirm(drink, cup = snapshotCup(drink)) {
     $("#confirm-cancel").focus();
   });
   const dialog = confirmResolve;
+  dialog.drinkKey = cup.drink;
+  updateDeleteDrinkButton();
   const fail = message => {
     if (dialog !== confirmResolve) return;
     button.disabled = true;
@@ -980,6 +1105,7 @@ function settleRealConfirm(value) {
   if (!confirmResolve || (value && $("#confirm-accept").disabled)) return;
   const resolve = confirmResolve;
   confirmResolve = null;
+  updateDeleteDrinkButton();
   clearTimeout(resolve.timer);
   $("#confirm-accept").disabled = true;
   $("#confirm-overlay").inert = true;
@@ -1050,6 +1176,7 @@ async function brewReal(drink) {
 function trackRealBrew(job, state) {
   stopSimulation();
   realJob = job;
+  updateDeleteDrinkButton();
   beanDebug("track", job, state === "unknown");
   closeSpread(true);
   $("#machine-trigger").disabled = true;
@@ -1091,6 +1218,7 @@ function releaseJob(job) {
   clearInterval(job.displayTimer);
   try { localStorage.removeItem("coffeelab_pending_brew_" + job.id); } catch {}
   realJob = null;
+  updateDeleteDrinkButton();
   $("#brew-resume").hidden = true;
   $("#machine-trigger").disabled = false;
   $("#machine-trigger").title = "";
@@ -1291,7 +1419,8 @@ function showDone(drink, elapsed, { localTime = null, at } = {}) {
   const p = drink.params;
   $("#done-overlay").classList.add("open");
   $("#done-overlay").setAttribute("aria-hidden", "false");
-  $("#done-cover").src = drink.cover;
+  if (drink.cover === "assets/cover_drip.jpg") applyDripStaticCover($("#done-cover"));
+  else $("#done-cover").src = drink.cover;
   $("#done-name").textContent = drink.name;
   $("#done-cn").textContent = `${drink.cn} · 萃取完成 · ${p.note || "风味峰值"}`;
 
@@ -1363,27 +1492,34 @@ function renderRecent() {
     row.innerHTML = `<span class="recent-empty">还没有记录 —— 点一张卡片，冲第一杯。</span>`;
     return;
   }
-  const entries = log.slice(0, 6).map((entry) => ({
-    entry, drink: typeof entry.beanName === "string" ? drinkFromCup(entry) :
-      DRINKS.find((drink) => drink.key === entry.drink) || drinkTemplateOf(entry.drink),
-  }));
+  const entries = log.slice(0, 6).map((entry) => {
+    if (typeof entry.beanName === "string") return { entry, drink: drinkFromCup(entry) };
+    const saved = PersonalLibrary.all("drinks")[entry.drink];
+    const drink = DRINKS.find((drink) => drink.key === entry.drink) || drinkTemplateOf(entry.drink)
+      || (saved?.params && materializeDrink(entry.drink, saved));
+    return { entry, drink };
+  });
   row.innerHTML = entries.map(({ entry: e, drink: d }, index) => {
     const t = new Date(e.at);
+    const cover = d ? d.cover : "assets/cover_espresso.jpg";
     return `<button class="recent-chip" data-index="${index}">
-      <img src="${d ? d.cover : "assets/cover_espresso.jpg"}" alt="">
+      <img ${cover === "assets/cover_drip.jpg" ? "" : `src="${cover}"`} alt="">
       <span class="rc-name" data-i18n-ignore>${escapeHTML(e.name)}</span>
       <span class="rc-time">${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}</span>
     </button>`;
   }).join("");
-  $$(".recent-chip").forEach((c) => c.addEventListener("click", () => {
+  $$(".recent-chip").forEach((c) => {
     const { entry, drink } = entries[Number(c.dataset.index)];
-    if (!drink) return;
-    const saved = drink.beanSnapshot ? drink : {
-      ...drink, bean: beanOf(entry.bean) ? entry.bean : drink.bean,
-      name: entry.name, params: entry.recipe || {}, legacyRecipe: true,
-    };
-    showDone(saved, entry.elapsed, { localTime: entry.localElapsed, at: entry.at });
-  }));
+    if (drink?.cover === "assets/cover_drip.jpg") applyDripStaticCover(c.querySelector("img"));
+    c.addEventListener("click", () => {
+      if (!drink) return;
+      const saved = drink.beanSnapshot ? drink : {
+        ...drink, bean: beanOf(entry.bean) ? entry.bean : drink.bean,
+        name: entry.name, params: entry.recipe || {}, legacyRecipe: true,
+      };
+      showDone(saved, entry.elapsed, { localTime: entry.localElapsed, at: entry.at });
+    });
+  });
 }
 
 /* ============ 豆仓 ============ */
@@ -2332,12 +2468,15 @@ function recipeParamsFromLab() {
 function renderSaveTypeList() {
   $("#save-drink-type-list").innerHTML = DRINKS.filter((d) => !d.key.startsWith("custom")).map((d) => `
     <button class="save-type-card" type="button" data-k="${d.key}" aria-pressed="${d.key === saveCardType}">
-      <img src="${d.cover}" alt=""><span>${d.name}</span>
+      <img ${d.key === "drip" ? "" : `src="${d.cover}"`} alt=""><span>${d.name}</span>
     </button>`).join("");
-  $$(".save-type-card").forEach((button) => button.addEventListener("click", () => {
-    saveCardType = button.dataset.k;
-    $$(".save-type-card").forEach((b) => b.setAttribute("aria-pressed", String(b === button)));
-  }));
+  $$(".save-type-card").forEach((button) => {
+    if (button.dataset.k === "drip") applyDripStaticCover(button.querySelector("img"));
+    button.addEventListener("click", () => {
+      saveCardType = button.dataset.k;
+      $$(".save-type-card").forEach((b) => b.setAttribute("aria-pressed", String(b === button)));
+    });
+  });
 }
 
 function openSaveDrinkDialog() {
@@ -2401,6 +2540,11 @@ async function createCustomDrink() {
 async function saveDrink() {
   cancelEditorGesture();
   const source = DRINKS.find((d) => d.key === lab.source);
+  if (!source && lab.source.startsWith("custom-")) {
+    loadIntoLab(currentDrink);
+    renderLab();
+    return;
+  }
   if (lab.filterKind) {
     const error = filterBrewError(recipeParamsFromLab());
     if (error) return showToast(error);
@@ -2418,7 +2562,8 @@ async function saveDrink() {
   button.disabled = true;
   const stored = await saveLibraryItem("drinks", source.key, { ...saved, params });
   button.disabled = false;
-  if (!stored) return;
+  if (!stored) return void refreshDeletedDrinks();
+  if (!DRINKS.includes(source)) return;
   source.params = params;
   currentIndex = DRINKS.indexOf(source);
   currentDrink = source;
@@ -2489,8 +2634,10 @@ $$(".action-visual").forEach((button) => {
 
 /* ============ 初始化 ============ */
 async function initializeLab() {
+  let libraryReady = false;
   try {
     await PersonalLibrary.open();
+    libraryReady = true;
     beanDebug("libraryReady");
   } catch { showToast("个人库暂时无法读取，请检查本地服务后刷新。"); }
   for (const [id, details] of Object.entries(PersonalLibrary.all("beans"))) {
@@ -2499,10 +2646,11 @@ async function initializeLab() {
     }
   }
   const linkedDrinks = [...DRINK_TEMPLATES];
+  const hiddenDrinks = PersonalLibrary.all("hiddenDrinks");
   for (const [key, saved] of Object.entries(PersonalLibrary.all("drinks"))) {
     if (key.startsWith("custom-") && typeof saved.name === "string" && (saved.params?.stages?.length || filterBrewKind(saved.params))) {
       const drink = materializeDrink(key, saved);
-      DRINKS.push(drink);
+      if (libraryReady && hiddenDrinks[key] !== true) DRINKS.push(drink);
       linkedDrinks.push(drink);
     }
   }
